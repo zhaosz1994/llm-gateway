@@ -1,0 +1,65 @@
+server:
+  host: "0.0.0.0"
+  port: 3200
+  trust_proxy: false
+
+admin:
+  secret: "change-me-in-production"
+  allowed_ips: []
+
+database:
+  path: "./data/gateway.db"
+  wal_mode: true
+  busy_timeout_ms: 5000
+
+logging:
+  level: "info"
+  file: "./logs/gateway.log"
+  max_size_mb: 100
+  rotate_count: 5
+
+routing:
+  default_channel: "local-glm"
+  smart_routing: false
+  router_channel: "local-glm"
+  router_timeout_ms: 3000
+  router_cache_ttl_ms: 300000
+  model_mapping:
+    "anthropic/claude-3.5-sonnet": "baidu/cobuddy"
+    "claude-3.5-sonnet": "baidu/cobuddy"
+  static_rules:
+    - pattern: "^deepseek-"
+      channel: "deepseek-api"
+      priority: 10
+    - pattern: "^gpt-4"
+      channel: "openai-api"
+      priority: 10
+    - pattern: "^gpt-3.5-turbo"
+      channel: "openai-api"
+      model_override: "gpt-4o-mini"
+      priority: 10
+    - pattern: "^glm-"
+      channel: "local-glm"
+      priority: 10
+    - pattern: ".*"
+      channel: "local-glm"
+      priority: 0
+
+proxy:
+  default_timeout_ms: 60000
+  max_retries: 2
+  retry_delay_ms: 1000
+  stream_buffer_size: 4096
+
+metrics:
+  retention_days: 30
+  aggregation_interval_ms: 60000
+
+rate_limit:
+  enabled: true
+  default_rpm: 60
+  default_tpm: 100000
+
+cors:
+  enabled: true
+  origins: ["*"]

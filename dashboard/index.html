@@ -1,0 +1,2488 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM Gateway Dashboard</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg-primary:    #0f1117;
+  --bg-secondary:  #1a1d27;
+  --bg-card:       #1e2130;
+  --bg-hover:      #252838;
+  --border:        #2a2d3a;
+  --text-primary:  #e4e6ed;
+  --text-secondary:#a0a4b8;
+  --text-muted:    #6b7088;
+  --accent-blue:   #4f8ff7;
+  --accent-green:  #34d399;
+  --accent-red:    #f87171;
+  --accent-yellow: #fbbf24;
+  --accent-purple: #a78bfa;
+  --radius-sm:     6px;
+  --radius-md:     10px;
+  --radius-lg:     14px;
+  --shadow:        0 2px 8px rgba(0,0,0,0.3);
+  --font-mono:     'SF Mono','Fira Code','JetBrains Mono',monospace;
+  --font-sans:     -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --font-size-base: 15px;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  min-height: 100vh;
+  display: flex;
+}
+
+::-webkit-scrollbar { width:8px; }
+::-webkit-scrollbar-track { background:var(--bg-secondary); }
+::-webkit-scrollbar-thumb { background:var(--border); border-radius:4px; }
+
+.sidebar {
+  width: 240px;
+  min-height: 100vh;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  top: 0; left: 0;
+  z-index: 100;
+}
+
+.sidebar-brand {
+  padding: 24px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sidebar-brand .logo {
+  width: 40px; height: 40px;
+  background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 16px; color: #fff;
+}
+
+.sidebar-brand h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.3px; }
+.sidebar-brand span { font-size: 13px; color: var(--text-muted); display: block; margin-top: 2px; }
+
+.sidebar-nav { padding: 16px 12px; flex: 1; }
+.nav-section { margin-bottom: 24px; }
+.nav-section-title {
+  font-size: 12px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 1px; color: var(--text-muted); padding: 0 12px; margin-bottom: 8px;
+}
+
+.nav-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px; border-radius: var(--radius-sm);
+  cursor: pointer; transition: all 0.15s;
+  font-size: 15px; color: var(--text-secondary); user-select: none;
+}
+.nav-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+.nav-item.active { background: rgba(79,143,247,0.15); color: var(--accent-blue); }
+.nav-item .icon { width: 20px; text-align: center; font-size: 16px; }
+
+.sidebar-footer { padding: 16px 20px; border-top: 1px solid var(--border); }
+.status-badge { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text-secondary); }
+.status-dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--accent-green); animation: pulse 2s infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+.main { margin-left: 240px; flex: 1; min-height: 100vh; }
+
+.topbar {
+  height: 64px; background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 28px; position: sticky; top: 0; z-index: 50;
+}
+.topbar-title { font-size: 18px; font-weight: 600; }
+.topbar-actions { display: flex; align-items: center; gap: 12px; }
+
+.btn {
+  padding: 10px 18px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border); background: var(--bg-card);
+  color: var(--text-secondary); font-size: 14px; cursor: pointer;
+  transition: all 0.15s; display: flex; align-items: center; gap: 8px;
+}
+.btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.btn-primary { background: var(--accent-blue); border-color: var(--accent-blue); color: #fff; }
+.btn-primary:hover { background: #3d7de6; }
+.btn-sm { padding: 6px 12px; font-size: 13px; }
+.btn-icon { padding: 8px; min-width: 36px; justify-content: center; }
+
+.content { padding: 28px; }
+.page { display: none; }
+.page.active { display: block; }
+
+.stat-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 20px; margin-bottom: 28px;
+}
+
+.stat-card {
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: 22px 24px; transition: border-color 0.2s;
+}
+.stat-card:hover { border-color: var(--accent-blue); }
+.stat-card .label { font-size: 14px; color: var(--text-muted); margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.stat-card .value { font-size: 32px; font-weight: 700; letter-spacing: -1px; font-family: var(--font-mono); }
+.stat-card .change { font-size: 13px; margin-top: 8px; display: flex; align-items: center; gap: 4px; }
+.stat-card .change.up { color: var(--accent-green); }
+.stat-card .change.down { color: var(--accent-red); }
+
+.chart-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 28px; }
+.chart-card {
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: 24px;
+}
+.chart-card.full-width { grid-column: 1 / -1; }
+.chart-card .chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.chart-card .chart-title { font-size: 16px; font-weight: 600; }
+.chart-card .chart-subtitle { font-size: 13px; color: var(--text-muted); }
+.chart-container { position: relative; height: 280px; }
+.chart-container.sm { height: 220px; }
+
+.table-card {
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius-md); overflow: hidden;
+}
+.table-header {
+  padding: 20px 24px; border-bottom: 1px solid var(--border);
+  display: flex; justify-content: space-between; align-items: center;
+}
+.table-header h3 { font-size: 16px; font-weight: 600; }
+
+table { width: 100%; border-collapse: collapse; }
+th {
+  text-align: left; padding: 14px 24px; font-size: 13px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted);
+  background: var(--bg-secondary); border-bottom: 1px solid var(--border);
+}
+td { padding: 16px 24px; font-size: 15px; border-bottom: 1px solid var(--border); color: var(--text-secondary); }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: var(--bg-hover); }
+
+.status-tag {
+  display: inline-block; padding: 4px 12px; border-radius: 6px;
+  font-size: 13px; font-weight: 600;
+}
+.status-tag.success { background: rgba(52,211,153,0.15); color: var(--accent-green); }
+.status-tag.error   { background: rgba(248,113,113,0.15); color: var(--accent-red); }
+.status-tag.warn    { background: rgba(251,191,36,0.15); color: var(--accent-yellow); }
+
+.channel-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
+.mono { font-family: var(--font-mono); font-size: 14px; }
+
+.action-btns { display: flex; gap: 8px; }
+.action-btns .btn { padding: 6px 12px; font-size: 13px; }
+
+.key-display {
+  display: flex; align-items: center; gap: 8px;
+}
+.key-value {
+  font-family: var(--font-mono); background: var(--bg-secondary);
+  padding: 4px 10px; border-radius: 4px; font-size: 14px;
+}
+.key-value.masked { filter: blur(4px); user-select: none; }
+.key-value.visible { filter: none; user-select: text; }
+
+.modal-overlay {
+  display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.6); z-index: 200; align-items: center; justify-content: center;
+}
+.modal-overlay.show { display: flex; }
+.modal {
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); width: 520px; max-width: 90vw; max-height: 85vh; overflow-y: auto;
+}
+.modal-header {
+  padding: 20px 24px; border-bottom: 1px solid var(--border);
+  display: flex; justify-content: space-between; align-items: center;
+}
+.modal-header h3 { font-size: 18px; font-weight: 600; }
+.modal-close { background: none; border: none; color: var(--text-muted); font-size: 22px; cursor: pointer; padding: 4px; }
+.modal-body { padding: 24px; }
+.form-group { margin-bottom: 20px; }
+.form-group label { display: block; font-size: 14px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; }
+.form-group input, .form-group select, .form-group textarea {
+  width: 100%; padding: 12px 14px; background: var(--bg-secondary);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  color: var(--text-primary); font-size: 15px; font-family: var(--font-mono); outline: none; transition: border-color 0.15s;
+}
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus { border-color: var(--accent-blue); }
+.modal-footer { padding: 16px 24px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 12px; }
+
+.toast-container { position: fixed; top: 24px; right: 24px; z-index: 300; display: flex; flex-direction: column; gap: 10px; }
+.toast {
+  padding: 14px 20px; border-radius: var(--radius-sm); font-size: 15px;
+  animation: slideIn 0.3s ease; min-width: 280px;
+}
+.toast.success { background: rgba(52,211,153,0.15); border: 1px solid var(--accent-green); color: var(--accent-green); }
+.toast.error   { background: rgba(248,113,113,0.15); border: 1px solid var(--accent-red); color: var(--accent-red); }
+.toast.info    { background: rgba(79,143,247,0.15); border: 1px solid var(--accent-blue); color: var(--accent-blue); }
+@keyframes slideIn { from{transform:translateX(100%);opacity:0} to{transform:translateX(0);opacity:1} }
+
+.topology-container {
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: 28px; margin-bottom: 28px;
+}
+.topology-canvas { width: 100%; min-height: 320px; }
+
+.editable-input {
+  background: transparent; border: 1px solid transparent;
+  padding: 6px 10px; border-radius: 4px; color: var(--text-primary);
+  font-size: 15px; width: 100%; transition: all 0.15s;
+}
+.editable-input:hover { border-color: var(--border); background: var(--bg-hover); }
+.editable-input:focus { border-color: var(--accent-blue); background: var(--bg-secondary); outline: none; }
+
+.expandable-table tr.main-row { cursor: pointer; }
+.expandable-table tr.main-row:hover td { background: var(--bg-hover); }
+.expandable-table tr.main-row .expand-icon { transition: transform 0.2s; display: inline-block; }
+.expandable-table tr.main-row.expanded .expand-icon { transform: rotate(90deg); }
+.expandable-table tr.edit-row { display: none; }
+.expandable-table tr.edit-row.show { display: table-row; }
+.expandable-table tr.edit-row td { background: var(--bg-secondary); padding: 20px 24px; }
+.edit-form { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.edit-form .form-group { margin-bottom: 0; }
+.edit-form .form-group.full-width { grid-column: 1 / -1; }
+.edit-actions { grid-column: 1 / -1; display: flex; gap: 12px; justify-content: flex-end; margin-top: 8px; }
+.add-row td { background: var(--bg-card); padding: 16px 24px; }
+.add-row:hover td { background: var(--bg-hover); cursor: pointer; }
+.add-row .add-icon { font-size: 20px; margin-right: 8px; color: var(--accent-blue); }
+
+.model-list-btn { font-size: 12px; color: var(--accent-blue); cursor: pointer; background: none; border: none; padding: 0; margin-left: 8px; }
+.model-list-btn:hover { text-decoration: underline; }
+.model-dropdown { display: none; position: relative; margin-top: 6px; }
+.model-dropdown.show { display: block; }
+.model-dropdown-inner { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; max-height: 200px; overflow-y: auto; padding: 4px; }
+.model-option { padding: 8px 12px; font-size: 13px; cursor: pointer; border-radius: 6px; transition: background 0.15s; display: flex; justify-content: space-between; }
+.model-option:hover { background: var(--bg-hover); }
+.model-option .model-id { color: var(--text-primary); font-family: var(--font-mono); }
+.model-option .model-owner { color: var(--text-muted); font-size: 11px; }
+.model-filter-bar { display: flex; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); align-items: center; position: sticky; top: 0; background: var(--bg-secondary); z-index: 1; }
+.model-filter-input { flex: 1; background: var(--bg-primary); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; font-size: 12px; color: var(--text-primary); outline: none; }
+.model-filter-input:focus { border-color: var(--accent-blue); }
+.model-filter-input::placeholder { color: var(--text-muted); }
+.model-filter-free-btn { font-size: 11px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-secondary); cursor: pointer; white-space: nowrap; transition: all 0.15s; }
+.model-filter-free-btn:hover { border-color: var(--accent-green); color: var(--accent-green); }
+.model-filter-free-btn.active { background: rgba(52,211,153,0.15); border-color: var(--accent-green); color: var(--accent-green); }
+.model-option.hidden { display: none; }
+
+.test-status { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 12px; border-radius: 6px; font-size: 13px; }
+.test-status.testing { background: rgba(251,191,36,0.1); color: var(--accent-yellow); }
+.test-status.success { background: rgba(52,211,153,0.1); color: var(--accent-green); }
+.test-status.error { background: rgba(248,113,113,0.1); color: var(--accent-red); }
+.test-status-dot { width: 8px; height: 8px; border-radius: 50%; }
+.test-status.testing .test-status-dot { background: var(--accent-yellow); animation: pulse 1s infinite; }
+.test-status.success .test-status-dot { background: var(--accent-green); }
+.test-status.error .test-status-dot { background: var(--accent-red); }
+
+.help-content { padding: 8px 0; }
+.help-content section { margin-bottom: 32px; }
+.help-content h3 { font-size: 18px; margin-bottom: 12px; color: var(--text-primary); }
+.help-content p { color: var(--text-secondary); line-height: 1.7; margin-bottom: 12px; }
+.help-content ul, .help-content ol { margin: 12px 0 12px 20px; color: var(--text-secondary); }
+.help-content li { margin-bottom: 8px; line-height: 1.6; }
+.help-content code { background: var(--bg-secondary); padding: 2px 6px; border-radius: 4px; font-size: 13px; color: var(--accent-blue); }
+.help-content pre { background: var(--bg-secondary); padding: 16px; border-radius: 8px; overflow-x: auto; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
+.help-code { margin: 16px 0; }
+.help-code-header { display: flex; justify-content: space-between; align-items: center; background: var(--bg-tertiary); padding: 8px 12px; border-radius: 8px 8px 0 0; font-size: 13px; color: var(--text-muted); }
+.help-code-header button { background: none; border: none; color: var(--accent-blue); cursor: pointer; font-size: 12px; }
+.help-code-header button:hover { text-decoration: underline; }
+.help-code pre { margin: 0; border-radius: 0 0 8px 8px; }
+.help-content details { background: var(--bg-secondary); border-radius: 8px; margin-bottom: 8px; }
+
+.log-row { cursor: pointer; }
+.log-row:hover td { background: var(--bg-hover); }
+.log-detail-section { border-bottom: 1px solid var(--border); }
+.log-detail-section:last-child { border-bottom: none; }
+.log-detail-meta { padding: 20px 24px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.log-detail-meta .meta-item { display: flex; flex-direction: column; gap: 4px; }
+.log-detail-meta .meta-label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.log-detail-meta .meta-value { font-size: 15px; color: var(--text-primary); font-family: var(--font-mono); }
+.log-detail-content { padding: 16px 24px; }
+.log-detail-content .content-label { font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+.log-detail-content .content-label .copy-btn { font-size: 12px; color: var(--accent-blue); cursor: pointer; background: none; border: none; padding: 0; }
+.log-detail-content .content-label .copy-btn:hover { text-decoration: underline; }
+.log-detail-pre { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 16px; font-family: var(--font-mono); font-size: 13px; line-height: 1.5; color: var(--text-secondary); overflow-x: auto; max-height: 400px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
+.help-content summary { padding: 12px 16px; cursor: pointer; font-weight: 500; color: var(--text-primary); }
+.help-content summary:hover { background: var(--bg-hover); border-radius: 8px; }
+.help-content details p { padding: 0 16px 12px; margin: 0; }
+
+.conn-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+.conn-card-title { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.conn-card-title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; flex-wrap: wrap; gap: 12px; }
+.conn-import-row { display: flex; align-items: center; gap: 8px; }
+.conn-import-row label { font-size: 13px; color: var(--text-secondary); }
+.conn-import-row select { padding: 6px 10px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 6px; color: var(--text-primary); font-size: 13px; outline: none; min-width: 150px; }
+.conn-import-row select:focus { border-color: var(--accent-blue); }
+.conn-form-row { display: flex; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.conn-form-group { flex: 1; min-width: 180px; }
+.conn-form-group label { display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+.conn-form-group input { width: 100%; padding: 10px 12px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; color: var(--text-primary); font-size: 14px; outline: none; }
+.conn-form-group input:focus { border-color: var(--accent-blue); }
+.conn-form-group input::placeholder { color: var(--text-muted); opacity: 0.6; }
+.conn-advanced-toggle { font-size: 13px; color: var(--accent-blue); cursor: pointer; user-select: none; margin-top: 8px; }
+.conn-advanced-toggle:hover { text-decoration: underline; }
+.conn-advanced { display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.conn-advanced.show { display: block; }
+.conn-range-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.conn-range-row label { font-size: 13px; color: var(--text-secondary); min-width: 100px; }
+.conn-range-row input[type="range"] { flex: 1; accent-color: var(--accent-blue); }
+.conn-range-row span { font-size: 13px; color: var(--text-primary); min-width: 36px; text-align: right; }
+.conn-status-bar { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.conn-chat-area { height: 300px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--bg-secondary); margin-bottom: 12px; }
+.conn-chat-area::-webkit-scrollbar { width: 6px; }
+.conn-chat-area::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+.conn-empty { text-align: center; padding: 60px 20px; color: var(--text-muted); }
+.conn-empty p { font-size: 14px; margin-top: 12px; }
+.conn-chat-input { display: flex; gap: 10px; }
+.conn-chat-input input { flex: 1; padding: 10px 14px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; color: var(--text-primary); font-size: 14px; outline: none; }
+.conn-chat-input input:focus { border-color: var(--accent-blue); }
+.conn-token-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+.conn-token-item { background: var(--bg-secondary); border-radius: 8px; padding: 12px; text-align: center; }
+.conn-token-item .label { font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+.conn-token-item .value { font-size: 20px; font-weight: 700; color: var(--accent-blue); }
+.conn-msg { margin-bottom: 12px; animation: fadeIn 0.3s ease; }
+.conn-msg-header { font-size: 12px; font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+.conn-msg.user .conn-msg-header { color: #74b9ff; }
+.conn-msg.assistant .conn-msg-header { color: var(--accent-green); }
+.conn-msg.system .conn-msg-header { color: var(--accent-yellow); }
+.conn-msg.error .conn-msg-header { color: var(--accent-red); }
+.conn-msg-body { font-size: 14px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; padding: 8px 12px; border-radius: 8px; background: var(--bg-card); }
+.conn-msg.error .conn-msg-body { background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.3); }
+.conn-req-section { margin-bottom: 12px; }
+.conn-req-label { font-size: 12px; font-weight: 600; color: var(--accent-blue); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+.conn-req-code { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 12px; line-height: 1.6; color: #a5d6a7; overflow-x: auto; white-space: pre-wrap; word-break: break-all; margin: 0; font-family: var(--font-mono); }
+
+.toggle-switch { position: relative; width: 44px; height: 24px; display: inline-block; vertical-align: middle; }
+.toggle-switch input { opacity: 0; width: 0; height: 0; }
+.toggle-switch .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: var(--border); border-radius: 24px; transition: 0.3s; }
+.toggle-switch .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background-color: var(--text-primary); border-radius: 50%; transition: 0.3s; }
+.toggle-switch input:checked + .slider { background-color: var(--accent-blue); }
+.toggle-switch input:checked + .slider:before { transform: translateX(20px); }
+.toggle-label { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text-secondary); cursor: pointer; }
+.toggle-label .toggle-hint { font-size: 12px; color: var(--text-muted); }
+
+@media (max-width: 1400px) {
+  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .chart-row { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .sidebar { display: none; }
+  .main { margin-left: 0; }
+  .stat-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<aside class="sidebar">
+  <div class="sidebar-brand">
+    <div class="logo">GW</div>
+    <div><h1>LLM Gateway</h1><span>v1.0.0</span></div>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-section">
+      <div class="nav-section-title">管理</div>
+      <div class="nav-item" data-page="channels"><span class="icon">📡</span> 渠道</div>
+      <div class="nav-item" data-page="keys"><span class="icon">🔑</span> 密钥</div>
+      <div class="nav-item" data-page="logs"><span class="icon">📋</span> 日志</div>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-title">工具</div>
+      <div class="nav-item" data-page="connectivity"><span class="icon">🔌</span> 连通测试</div>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-title">监控</div>
+      <div class="nav-item active" data-page="overview"><span class="icon">📊</span> 总览</div>
+      <div class="nav-item" data-page="topology"><span class="icon">🌐</span> 拓扑</div>
+    </div>
+    <div class="nav-section">
+      <div class="nav-section-title">系统</div>
+      <div class="nav-item" data-page="settings"><span class="icon">⚙️</span> 设置</div>
+      <div class="nav-item" data-page="help"><span class="icon">📖</span> 使用说明</div>
+    </div>
+  </nav>
+  <div class="sidebar-footer">
+    <div class="status-badge"><div class="status-dot"></div><span id="statusText">运行中 · 端口 3200</span></div>
+  </div>
+</aside>
+
+<main class="main">
+  <div class="topbar">
+    <div class="topbar-title" id="pageTitle">总览</div>
+    <div class="topbar-actions">
+      <button class="btn" id="refreshBtn"><span>↻</span> 刷新</button>
+      <button class="btn btn-primary" id="addKeyBtn" style="display:none"><span>+</span> 新增密钥</button>
+    </div>
+  </div>
+
+  <div class="content">
+
+    <!-- Overview -->
+    <div class="page active" id="page-overview">
+      <div class="stat-grid">
+        <div class="stat-card"><div class="label">📡 今日请求</div><div class="value" id="statRequests">-</div><div class="change" id="statRequestsChange"></div></div>
+        <div class="stat-card"><div class="label">🔤 今日 Token</div><div class="value" id="statTokens">-</div><div class="change" id="statTokensChange"></div></div>
+        <div class="stat-card"><div class="label">⏱ 平均延迟</div><div class="value" id="statLatency">-</div><div class="change" id="statLatencyChange"></div></div>
+        <div class="stat-card"><div class="label">❌ 错误率</div><div class="value" id="statError">-</div><div class="change" id="statErrorChange"></div></div>
+      </div>
+      <div class="chart-row">
+        <div class="chart-card full-width">
+          <div class="chart-header"><div><div class="chart-title">请求量趋势</div><div class="chart-subtitle">最近 24 小时</div></div></div>
+          <div class="chart-container"><canvas id="chartRequests"></canvas></div>
+        </div>
+      </div>
+      <div class="chart-row">
+        <div class="chart-card"><div class="chart-header"><div><div class="chart-title">渠道调用占比</div><div class="chart-subtitle">今日</div></div></div><div class="chart-container"><canvas id="chartChannelPie"></canvas></div></div>
+        <div class="chart-card"><div class="chart-header"><div><div class="chart-title">各渠道延迟对比</div><div class="chart-subtitle">今日</div></div></div><div class="chart-container"><canvas id="chartLatency"></canvas></div></div>
+      </div>
+    </div>
+
+    <!-- Topology -->
+    <div class="page" id="page-topology">
+      <div class="topology-container"><canvas id="topologyCanvas" class="topology-canvas"></canvas></div>
+      <div class="chart-row">
+        <div class="chart-card">
+          <div class="chart-header"><div><div class="chart-title">渠道健康状态</div></div></div>
+          <table><thead><tr><th>渠道</th><th>状态</th><th>今日请求</th><th>成功率</th><th>平均延迟</th></tr></thead>
+          <tbody id="healthTableBody"></tbody></table>
+        </div>
+        <div class="chart-card">
+          <div class="chart-header"><div><div class="chart-title">实时 TPS</div><div class="chart-subtitle">每秒事务数</div></div></div>
+          <div class="chart-container"><canvas id="chartTPS"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Channels -->
+    <div class="page" id="page-channels">
+      <div class="table-card">
+        <div class="table-header"><h3>渠道管理</h3></div>
+        <table class="expandable-table">
+          <thead><tr><th style="width:40px"></th><th>渠道名称</th><th>Base URL</th><th>默认模型</th><th>协议</th><th>映射模型</th><th>返回请求模型</th><th>状态</th><th>优先级</th></tr></thead>
+          <tbody id="channelTableBody"></tbody>
+          <tfoot id="channelTableFoot"></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <!-- Keys -->
+    <div class="page" id="page-keys">
+      <div class="table-card">
+        <div class="table-header"><h3>API 密钥管理</h3></div>
+        <table>
+          <thead><tr><th>名称</th><th>密钥</th><th>状态</th><th>RPM</th><th>TPM</th><th>创建时间</th><th>操作</th></tr></thead>
+          <tbody id="keyTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Logs -->
+    <div class="page" id="page-logs">
+      <div class="table-card">
+        <div class="table-header">
+          <h3>请求日志</h3>
+          <div style="display:flex;gap:12px;">
+            <select class="btn" id="logChannelFilter" style="font-family:var(--font-sans)"><option value="">全部渠道</option></select>
+            <select class="btn" id="logStatusFilter" style="font-family:var(--font-sans)"><option value="">全部状态</option><option value="200">200</option><option value="429">429</option><option value="500">500</option></select>
+          </div>
+        </div>
+        <table><thead><tr><th>时间</th><th>请求模型</th><th>路由渠道</th><th>状态码</th><th>延迟</th><th>Token</th><th>流式</th></tr></thead>
+        <tbody id="logTableBody"></tbody></table>
+      </div>
+    </div>
+
+    <!-- Settings -->
+    <div class="page" id="page-settings">
+      <div class="chart-card" style="margin-bottom:28px;">
+        <div class="chart-header"><div><div class="chart-title">系统信息</div></div></div>
+        <div class="stat-grid" style="margin-bottom:0">
+          <div class="stat-card"><div class="label">🌐 网关地址</div><div class="value" style="font-size:18px" id="gatewayUrl">-</div></div>
+          <div class="stat-card"><div class="label">📡 活跃渠道</div><div class="value" style="font-size:26px" id="activeChannels">-</div></div>
+          <div class="stat-card"><div class="label">🔑 活跃密钥</div><div class="value" style="font-size:26px" id="activeKeys">-</div></div>
+          <div class="stat-card"><div class="label">📊 今日日志</div><div class="value" style="font-size:26px" id="todayLogs">-</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Help -->
+    <div class="page" id="page-help">
+      <div class="chart-card" style="margin-bottom:24px;">
+        <div class="chart-header"><div><div class="chart-title">📖 使用说明</div></div></div>
+        <div class="help-content">
+          <section>
+            <h3>🚀 快速开始</h3>
+            <p>LLM Gateway 是一个本地部署的大模型网关，提供统一的 API 接口，支持多渠道切换、模型映射、负载均衡等功能。</p>
+            <div class="help-code">
+              <div class="help-code-header"><span>API 端点</span><button onclick="copyToClipboard('http://localhost:3200/v1/chat/completions')">📋 复制</button></div>
+              <code>http://localhost:3200/v1/chat/completions</code>
+            </div>
+          </section>
+
+          <section>
+            <h3>📡 渠道管理</h3>
+            <p>渠道是指上游 LLM 服务提供商，如 OpenAI、DeepSeek、本地模型等。</p>
+            <ul>
+              <li><strong>渠道名称</strong>：自定义标识，如 <code>deepseek-api</code></li>
+              <li><strong>Base URL</strong>：API 地址，支持以下格式：
+                <ul style="margin-top:8px;margin-left:20px;">
+                  <li>完整路径：<code>https://api.deepseek.com/v1/chat/completions</code></li>
+                  <li>基础域名：<code>https://api.deepseek.com</code></li>
+                  <li>带版本路径：<code>https://api.openai.com/v1</code></li>
+                  <li>本地服务：<code>http://127.0.0.1:8000</code></li>
+                </ul>
+                <p style="margin-top:8px;color:var(--accent-blue);font-size:13px;">💡 系统会自动识别并构建正确的请求路径</p>
+              </li>
+              <li><strong>API Key</strong>：服务提供商的密钥</li>
+              <li><strong>默认模型</strong>：该渠道默认使用的模型</li>
+              <li><strong>模型映射</strong>：将请求的模型名映射为实际模型，如 <code>gpt-4 → deepseek-chat</code></li>
+              <li><strong>优先级</strong>：数值越大优先级越高</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>🔑 密钥管理</h3>
+            <p>为客户端应用分配访问密钥，支持速率限制和模型权限控制。</p>
+            <ul>
+              <li><strong>密钥名称</strong>：便于识别的名称</li>
+              <li><strong>RPM 限制</strong>：每分钟请求数上限</li>
+              <li><strong>TPM 限制</strong>：每分钟 Token 数上限</li>
+              <li><strong>允许模型</strong>：<code>*</code> 表示全部，或用逗号分隔如 <code>gpt-4,deepseek-chat</code></li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>� 连通测试</h3>
+            <p>连通测试页面用于测试上游 API 提供商的连通性，<strong>不是测试网关本身</strong>。</p>
+            <ul>
+              <li><strong>测试上游 API</strong>：填写提供商的 Base URL 和 API Key，验证是否能正常调用</li>
+              <li><strong>测试网关</strong>：直接使用网关的 API 端点和网关密钥进行请求</li>
+            </ul>
+            <div class="help-code">
+              <div class="help-code-header"><span>测试网关连通性</span><button onclick="copyGatewayTestCmd()">📋 复制</button></div>
+              <pre>curl -X POST http://localhost:3200/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_GATEWAY_KEY" \
+  -d '{"model": "deepseek-chat", "messages": [{"role": "user", "content": "Hello"}]}'</pre>
+            </div>
+          </section>
+
+          <section>
+            <h3>� 路由规则</h3>
+            <p>网关按以下顺序选择渠道：</p>
+            <ol>
+              <li><strong>静态路由</strong>：在 <code>config.yaml</code> 中配置的正则匹配规则</li>
+              <li><strong>智能路由</strong>：根据请求内容自动选择（需启用）</li>
+              <li><strong>默认渠道</strong>：配置的默认渠道</li>
+            </ol>
+          </section>
+
+          <section>
+            <h3>📝 请求示例</h3>
+            <div class="help-code">
+              <div class="help-code-header"><span>cURL</span><button onclick="copyCurlExample()">📋 复制</button></div>
+              <pre>curl -X POST http://localhost:3200/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_KEY" \
+  -d '{"model": "gpt-4", "messages": [{"role": "user", "content": "Hello"}]}'</pre>
+            </div>
+          </section>
+
+          <section>
+            <h3>⚙️ 配置文件</h3>
+            <p>主配置文件位于 <code>config.yaml</code>，包含：</p>
+            <ul>
+              <li>服务端口、日志级别</li>
+              <li>数据库路径</li>
+              <li>默认渠道、路由规则</li>
+              <li>全局模型映射</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>❓ 常见问题</h3>
+            <details>
+              <summary>渠道显示离线怎么办？</summary>
+              <p>检查 Base URL 和 API Key 是否正确，点击"测试连接"验证。确保网络可访问目标服务。</p>
+            </details>
+            <details>
+              <summary>请求返回 "fetch failed" 错误？</summary>
+              <p>可能原因：</p>
+              <ul style="margin:8px 0 0 20px;">
+                <li>Base URL 配置错误（系统会自动处理路径，无需担心重复）</li>
+                <li>API Key 无效或未设置</li>
+                <li>上游服务不可用或网络问题</li>
+                <li>本地服务（如 local-glm）未启动</li>
+              </ul>
+            </details>
+            <details>
+              <summary>如何添加新的模型提供商？</summary>
+              <p>在渠道管理页面点击"添加新渠道"，填写提供商的 API 地址和密钥即可。</p>
+            </details>
+            <details>
+              <summary>模型映射有什么用？</summary>
+              <p>可以让客户端使用熟悉的模型名（如 gpt-4），实际请求被映射到其他模型（如 deepseek-chat），实现无缝切换。</p>
+            </details>
+            <details>
+              <summary>如何获取网关 API Key？</summary>
+              <p>在"密钥管理"页面点击"新增密钥"按钮，创建后会显示完整的密钥。请妥善保存，关闭后将无法再次查看完整密钥。</p>
+            </details>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Connectivity Test -->
+    <div class="page" id="page-connectivity">
+      <div class="conn-card">
+        <div class="conn-card-title-row">
+          <div class="conn-card-title">⚙️ 接口配置</div>
+          <div class="conn-import-row">
+            <label>从渠道导入</label>
+            <select id="connChannelSelect" onchange="importChannelConfig()">
+              <option value="">选择渠道...</option>
+            </select>
+          </div>
+        </div>
+        <div class="conn-form-row">
+          <div class="conn-form-group" style="flex:1.5">
+            <label>API Base URL</label>
+            <input type="text" id="connApiUrl" placeholder="https://api.openai.com 或完整路径">
+          </div>
+          <div class="conn-form-group" style="flex:1">
+            <label>API Key</label>
+            <div style="display:flex;gap:8px;">
+              <input type="password" id="connApiKey" placeholder="sk-..." style="flex:1">
+              <button class="btn btn-sm" onclick="toggleConnApiKey()">👁</button>
+            </div>
+          </div>
+        </div>
+        <div class="conn-form-row">
+          <div class="conn-form-group" style="flex:1">
+            <label>模型名称 <button class="model-list-btn" onclick="fetchConnModels()">获取模型列表</button></label>
+            <input type="text" id="connModel" placeholder="gpt-3.5-turbo">
+            <div class="model-dropdown" id="connModelDropdown"></div>
+          </div>
+          <div class="conn-form-group" style="flex:0.3; min-width:140px;">
+            <label>&nbsp;</label>
+            <button class="btn btn-primary" id="connTestBtn" onclick="testConnConnectivity()">🔍 测试连通性</button>
+          </div>
+        </div>
+        <div class="conn-advanced-toggle" onclick="toggleConnAdvanced()">▶ 高级设置</div>
+        <div class="conn-advanced" id="connAdvanced">
+          <div class="conn-range-row">
+            <label>Temperature</label>
+            <input type="range" id="connTemp" min="0" max="2" step="0.1" value="0.7" oninput="this.nextElementSibling.textContent=this.value">
+            <span>0.7</span>
+          </div>
+          <div class="conn-range-row">
+            <label>Max Tokens</label>
+            <input type="range" id="connMaxTokens" min="1" max="4096" step="1" value="1024" oninput="this.nextElementSibling.textContent=this.value">
+            <span>1024</span>
+          </div>
+        </div>
+        <div class="conn-status-bar">
+          <span class="status-dot idle" id="connStatusDot"></span>
+          <span class="status-text" id="connStatusText">尚未测试</span>
+        </div>
+      </div>
+
+      <div class="conn-card">
+        <div class="conn-card-title">💬 简单问答</div>
+        <div class="conn-chat-area" id="connChatArea">
+          <div class="conn-empty" id="connEmpty">
+            <div style="font-size:48px;">🤖</div>
+            <p>配置好接口后，输入问题开始对话</p>
+          </div>
+        </div>
+        <div class="conn-chat-input">
+          <input type="text" id="connChatInput" placeholder="输入你的问题..." onkeydown="if(event.key==='Enter')sendConnMessage()">
+          <button class="btn btn-primary" onclick="sendConnMessage()">发送</button>
+        </div>
+        <div class="conn-token-stats" id="connTokenStats" style="display:none;">
+          <div class="conn-token-item"><div class="label">Prompt</div><div class="value" id="connPromptTokens">0</div></div>
+          <div class="conn-token-item"><div class="label">Completion</div><div class="value" id="connCompletionTokens">0</div></div>
+          <div class="conn-token-item"><div class="label">Total</div><div class="value" id="connTotalTokens">0</div></div>
+          <div class="conn-token-item"><div class="label">耗时</div><div class="value" id="connLatency">-</div></div>
+        </div>
+      </div>
+
+      <div class="conn-card" id="connRequestCard" style="display:none;">
+        <div class="conn-card-title">📡 请求结构</div>
+        <div class="conn-req-section">
+          <div class="conn-req-label">Request URL</div>
+          <pre class="conn-req-code" id="connReqUrl"></pre>
+        </div>
+        <div class="conn-req-section">
+          <div class="conn-req-label">Request Headers</div>
+          <pre class="conn-req-code" id="connReqHeaders"></pre>
+        </div>
+        <div class="conn-req-section">
+          <div class="conn-req-label">Request Body</div>
+          <pre class="conn-req-code" id="connReqBody"></pre>
+        </div>
+        <div class="conn-req-section" id="connRespSection" style="display:none;">
+          <div class="conn-req-label">Response</div>
+          <pre class="conn-req-code" id="connReqResp"></pre>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<!-- Add Key Modal -->
+<div class="modal-overlay" id="addKeyModal">
+  <div class="modal">
+    <div class="modal-header"><h3>新增 API 密钥</h3><button class="modal-close" onclick="closeModal('addKeyModal')">&times;</button></div>
+    <div class="modal-body">
+      <div class="form-group"><label>密钥名称</label><input type="text" id="keyName" placeholder="如: 我的 ChatBox"></div>
+      <div class="form-group"><label>RPM 限制</label><input type="number" id="keyRpm" value="60"></div>
+      <div class="form-group"><label>TPM 限制</label><input type="number" id="keyTpm" value="100000"></div>
+      <div class="form-group"><label>允许的模型</label><input type="text" id="keyModels" value="*" placeholder="* 表示全部"></div>
+    </div>
+    <div class="modal-footer"><button class="btn" onclick="closeModal('addKeyModal')">取消</button><button class="btn btn-primary" onclick="submitKey()">创建</button></div>
+  </div>
+</div>
+
+<!-- Show Key Modal -->
+<div class="modal-overlay" id="showKeyModal">
+  <div class="modal">
+    <div class="modal-header"><h3>🔑 密钥创建成功</h3><button class="modal-close" onclick="closeModal('showKeyModal')">&times;</button></div>
+    <div class="modal-body">
+      <div style="background:var(--bg-elevated);border:1px solid var(--border);border-radius:8px;padding:16px;margin-bottom:16px;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+          <span style="color:var(--text-secondary);font-size:13px;">API 密钥</span>
+          <button class="btn btn-sm" onclick="copyNewKey()" id="copyKeyBtn">📋 复制</button>
+        </div>
+        <div style="font-family:var(--font-mono);font-size:14px;word-break:break-all;background:var(--bg);padding:12px;border-radius:6px;border:1px solid var(--border);" id="newKeyDisplay">-</div>
+      </div>
+      <div style="background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);border-radius:8px;padding:12px;color:var(--accent-amber);">
+        <strong>⚠️ 重要提示</strong>
+        <p style="margin:8px 0 0 0;font-size:13px;">此密钥仅显示一次，请立即复制保存。关闭此窗口后将无法再次查看完整密钥。</p>
+      </div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary" onclick="closeModal('showKeyModal')">我已保存，关闭</button></div>
+  </div>
+</div>
+
+<!-- Log Detail Modal -->
+<div class="modal-overlay" id="logDetailModal">
+  <div class="modal" style="width:800px;">
+    <div class="modal-header"><h3>📋 请求详情</h3><button class="modal-close" onclick="closeModal('logDetailModal')">&times;</button></div>
+    <div class="modal-body" id="logDetailBody" style="padding:0;">
+    </div>
+  </div>
+</div>
+
+<script>
+const API_BASE = window.location.origin;
+let channelHealth = {};
+let newGeneratedKey = '';
+
+const HTTP_ERROR_TRANSLATIONS = {
+  400: '请求无效 - 请求格式错误或缺少必要参数',
+  401: '认证失败 - API 密钥无效或未提供',
+  403: '权限不足 - 无权访问该资源或模型',
+  404: '资源不存在 - 请求的模型或接口不存在',
+  408: '请求超时 - 服务器等待请求超时',
+  429: '请求过多 - 触发速率限制，请稍后重试',
+  500: '服务器内部错误 - 上游服务异常',
+  502: '网关错误 - 上游服务不可用或返回无效响应',
+  503: '服务不可用 - 上游服务暂时过载或维护中',
+  504: '网关超时 - 上游服务响应超时',
+};
+
+const ERROR_TYPE_TRANSLATIONS = {
+  'invalid_request_error': '请求无效',
+  'authentication_error': '认证失败',
+  'permission_error': '权限不足',
+  'not_found_error': '资源不存在',
+  'rate_limit_error': '速率限制',
+  'api_error': 'API 错误',
+  'overloaded_error': '服务过载',
+  'insufficient_quota': '配额不足',
+  'context_length_exceeded': '上下文长度超限',
+  'model_not_found': '模型不存在',
+  'invalid_api_key': 'API 密钥无效',
+};
+
+function esc(str) {
+  const d = document.createElement('div');
+  d.textContent = String(str || '');
+  return d.innerHTML;
+}
+
+function api(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (opts.body) headers['Content-Type'] = 'application/json';
+  return fetch(API_BASE + path, { ...opts, headers }).then(r => r.json());
+}
+
+function showToast(type, message) {
+  const c = document.getElementById('toastContainer');
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  t.textContent = message;
+  c.appendChild(t);
+  setTimeout(() => t.remove(), 4000);
+}
+
+function openModal(id) { document.getElementById(id).classList.add('show'); }
+function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+
+function copyCurlExample() {
+  const cmd = `curl -X POST http://localhost:3200/v1/chat/completions \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer YOUR_KEY" \\
+  -d '{"model": "gpt-4", "messages": [{"role": "user", "content": "Hello"}]}'`;
+  copyToClipboard(cmd);
+}
+
+function copyGatewayTestCmd() {
+  const cmd = `curl -X POST http://localhost:3200/v1/chat/completions \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer YOUR_GATEWAY_KEY" \\
+  -d '{"model": "deepseek-chat", "messages": [{"role": "user", "content": "Hello"}]}'`;
+  copyToClipboard(cmd);
+}
+
+function formatNumber(n) {
+  if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'K';
+  return String(n);
+}
+
+const chartDefaults = {
+  responsive: true, maintainAspectRatio: false,
+  plugins: {
+    legend: { labels: { color: '#a0a4b8', font: { size: 13 }, padding: 20, usePointStyle: true, pointStyleWidth: 10 } },
+    tooltip: { backgroundColor: '#1e2130', titleColor: '#e4e6ed', bodyColor: '#a0a4b8', borderColor: '#2a2d3a', borderWidth: 1, cornerRadius: 8, padding: 12, bodyFont: { size: 13 } }
+  },
+  scales: {
+    x: { ticks: { color: '#6b7088', font: { size: 12 } }, grid: { color: 'rgba(42,45,58,0.5)', drawBorder: false } },
+    y: { ticks: { color: '#6b7088', font: { size: 12 } }, grid: { color: 'rgba(42,45,58,0.5)', drawBorder: false } }
+  }
+};
+
+let chartRequests, chartChannelPie, chartLatency, chartTPS;
+
+function initCharts() {
+  chartRequests = new Chart(document.getElementById('chartRequests'), {
+    type: 'line',
+    data: { labels: [], datasets: [] },
+    options: { ...chartDefaults, interaction: { mode: 'index', intersect: false }, scales: { ...chartDefaults.scales, y: { ...chartDefaults.scales.y, beginAtZero: true } } }
+  });
+
+  chartChannelPie = new Chart(document.getElementById('chartChannelPie'), {
+    type: 'doughnut',
+    data: { labels: [], datasets: [{ data: [], backgroundColor: ['#4f8ff7','#34d399','#a78bfa','#fbbf24','#f87171'], borderColor: '#1e2130', borderWidth: 3 }] },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '65%', plugins: { ...chartDefaults.plugins, legend: { ...chartDefaults.plugins.legend, position: 'bottom' } } }
+  });
+
+  chartLatency = new Chart(document.getElementById('chartLatency'), {
+    type: 'bar',
+    data: { labels: [], datasets: [{ label: '平均延迟 (ms)', data: [], backgroundColor: ['#4f8ff7','#34d399','#a78bfa','#fbbf24','#f87171'], borderRadius: 6 }] },
+    options: { ...chartDefaults, scales: { ...chartDefaults.scales, y: { ...chartDefaults.scales.y, beginAtZero: true } } }
+  });
+
+  chartTPS = new Chart(document.getElementById('chartTPS'), {
+    type: 'line',
+    data: { labels: [], datasets: [{ label: 'TPS', data: [], borderColor: '#4f8ff7', backgroundColor: 'rgba(79,143,247,0.12)', fill: true, tension: 0.4, borderWidth: 2, pointRadius: 3 }] },
+    options: { ...chartDefaults, scales: { ...chartDefaults.scales, y: { ...chartDefaults.scales.y, beginAtZero: true } } }
+  });
+}
+
+async function loadOverview() {
+  try {
+    const res = await api('/admin/stats/overview');
+    const d = res.data || {};
+    document.getElementById('statRequests').textContent = formatNumber(d.total_requests || 0);
+    document.getElementById('statTokens').textContent = formatNumber((d.total_prompt_tokens || 0) + (d.total_completion_tokens || 0));
+    document.getElementById('statLatency').textContent = d.avg_latency_ms ? (d.avg_latency_ms / 1000).toFixed(1) + 's' : '-';
+    document.getElementById('statError').textContent = d.error_rate ? d.error_rate + '%' : '0%';
+  } catch {}
+}
+
+async function loadTimeline() {
+  try {
+    const res = await api('/admin/stats/timeline?granularity=hour&range=24h');
+    const data = res.data || [];
+    const labels = data.map(d => d.time_bucket ? d.time_bucket.slice(11, 16) : '');
+    const requests = data.map(d => d.total_requests || 0);
+    chartRequests.data.labels = labels;
+    chartRequests.data.datasets = [{ label: '请求数', data: requests, borderColor: '#4f8ff7', backgroundColor: 'rgba(79,143,247,0.08)', fill: true, tension: 0.4, borderWidth: 2, pointRadius: 0 }];
+    chartRequests.update('none');
+  } catch {}
+}
+
+async function loadChannelStats() {
+  try {
+    const res = await api('/admin/stats/channels');
+    const data = res.data || [];
+    const colors = ['#4f8ff7','#34d399','#a78bfa','#fbbf24','#f87171'];
+
+    chartChannelPie.data.labels = data.map(d => d.channel);
+    chartChannelPie.data.datasets[0].data = data.map(d => d.total_requests || 0);
+    chartChannelPie.data.datasets[0].backgroundColor = colors.slice(0, data.length);
+    chartChannelPie.update('none');
+
+    chartLatency.data.labels = data.map(d => d.channel);
+    chartLatency.data.datasets[0].data = data.map(d => Math.round(d.avg_latency_ms || 0));
+    chartLatency.data.datasets[0].backgroundColor = colors.slice(0, data.length);
+    chartLatency.update('none');
+
+    const tbody = document.getElementById('healthTableBody');
+    tbody.innerHTML = data.map(d => {
+      const isHealthy = channelHealth[d.channel] !== false;
+      return `<tr>
+        <td><span class="channel-dot" style="background:var(--accent-blue)"></span>${esc(d.channel)}</td>
+        <td><span class="status-tag ${isHealthy ? 'success' : 'error'}">${isHealthy ? '在线' : '离线'}</span></td>
+        <td class="mono">${d.total_requests || 0}</td>
+        <td class="mono">${d.total_requests > 0 ? ((d.success_count / d.total_requests) * 100).toFixed(1) + '%' : '-'}</td>
+        <td class="mono">${Math.round(d.avg_latency_ms || 0)}ms</td>
+      </tr>`;
+    }).join('');
+  } catch {}
+}
+
+function buildModelsUrl(baseUrl) {
+  if (!baseUrl) return baseUrl;
+  let url = baseUrl.trim().replace(/\/$/, '');
+  
+  if (url.includes('/models')) {
+    return url;
+  }
+  
+  if (url.includes('/chat/completions')) {
+    return url.replace(/\/chat\/completions.*$/, '/models');
+  }
+  
+  if (url.match(/\/v1(\/|$)/)) {
+    return url.replace(/\/v1.*$/, '/v1/models');
+  }
+  
+  return url + '/v1/models';
+}
+
+async function checkChannelHealth() {
+  try {
+    const res = await api('/admin/channels/health');
+    if (res.data) {
+      channelHealth = res.data;
+    }
+  } catch {}
+}
+
+let expandedChannels = new Set();
+
+function toggleChannelExpand(id) {
+  if (expandedChannels.has(id)) {
+    expandedChannels.delete(id);
+  } else {
+    expandedChannels.add(id);
+  }
+  const mainRow = document.querySelector(`tr.main-row[data-id="${id}"]`);
+  const editRow = document.querySelector(`tr.edit-row[data-id="${id}"]`);
+  if (mainRow && editRow) {
+    mainRow.classList.toggle('expanded', expandedChannels.has(id));
+    editRow.classList.toggle('show', expandedChannels.has(id));
+  }
+}
+
+let channelMappings = {};
+
+function getMappingDisplay(mapping) {
+  try {
+    const obj = JSON.parse(mapping || '{}');
+    const keys = Object.keys(obj);
+    if (keys.length === 0) return '-';
+    if (keys.length === 1) return `<span class="mono">${esc(keys[0])}</span> <span style="color:var(--accent-blue);font-weight:600;">→</span> <span class="mono">${esc(obj[keys[0]])}</span>`;
+    return keys.map(k => `<div style="padding:2px 0;"><span class="mono">${esc(k)}</span> <span style="color:var(--accent-blue);font-weight:600;">→</span> <span class="mono">${esc(obj[k])}</span></div>`).join('');
+  } catch {
+    return '-';
+  }
+}
+
+function renderMappingList(id) {
+  const mapping = channelMappings[id] || {};
+  const list = document.getElementById(`chMappingList-${id}`);
+  if (!list) return;
+  const entries = Object.entries(mapping);
+  if (entries.length === 0) {
+    list.innerHTML = '<div style="color:var(--text-muted);font-size:13px;">暂无映射</div>';
+    return;
+  }
+  list.innerHTML = entries.map(([from, to]) => `
+    <div class="mapping-item" style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);">
+      <span class="mono" style="flex:1">${esc(from)}</span>
+      <span>→</span>
+      <span class="mono" style="flex:1">${esc(to)}</span>
+      <button class="btn btn-sm btn-icon" onclick="event.stopPropagation(); removeMapping(${id}, '${esc(from)}')" title="删除">×</button>
+    </div>
+  `).join('');
+}
+
+function addMapping(id) {
+  const from = document.getElementById(`chMappingFrom-${id}`).value.trim();
+  const to = document.getElementById(`chMappingTo-${id}`).value.trim();
+  if (!from || !to) return showToast('error', '请填写完整的映射信息');
+  if (!channelMappings[id]) channelMappings[id] = {};
+  channelMappings[id][from] = to;
+  document.getElementById(`chMappingFrom-${id}`).value = '';
+  document.getElementById(`chMappingTo-${id}`).value = '';
+  renderMappingList(id);
+}
+
+function removeMapping(id, from) {
+  if (channelMappings[id]) {
+    delete channelMappings[id][from];
+    renderMappingList(id);
+  }
+}
+
+let channelApiKeySet = {};
+let channelApiKeys = {};
+
+async function loadChannelApiKey(id) {
+  try {
+    const res = await api('/admin/channels?include_key=true');
+    const channel = res.data?.find(c => c.id === id);
+    if (channel && channel.api_key) {
+      channelApiKeys[id] = channel.api_key;
+      const input = document.getElementById(`chApiKey-${id}`);
+      if (input) {
+        input.value = channel.api_key;
+        input.type = 'text';
+        const btn = document.getElementById(`chApiKeyToggle-${id}`);
+        if (btn) btn.textContent = '🙈';
+      }
+      showToast('success', 'API Key 已加载');
+    } else {
+      showToast('error', '该渠道未设置 API Key');
+    }
+  } catch (err) {
+    showToast('error', '获取 API Key 失败');
+  }
+}
+
+function toggleApiKeyVisibility(id) {
+  const input = document.getElementById(`chApiKey-${id}`);
+  const btn = document.getElementById(`chApiKeyToggle-${id}`);
+  if (input.type === 'password') {
+    input.type = 'text';
+    btn.textContent = '🙈';
+  } else {
+    input.type = 'password';
+    btn.textContent = '👁';
+  }
+}
+
+function toggleNewApiKeyVisibility() {
+  const input = document.getElementById('newChApiKey');
+  if (input.type === 'password') {
+    input.type = 'text';
+  } else {
+    input.type = 'password';
+  }
+}
+
+async function loadChannels() {
+  try {
+    const res = await api('/admin/channels');
+    const channels = res.data || [];
+    const tbody = document.getElementById('channelTableBody');
+    const tfoot = document.getElementById('channelTableFoot');
+    const colorMap = { 'deepseek-api': 'var(--accent-blue)', 'openai-api': 'var(--accent-green)', 'local-glm': 'var(--accent-purple)' };
+
+    channels.forEach(ch => {
+      try {
+        channelMappings[ch.id] = JSON.parse(ch.model_mapping || '{}');
+      } catch {
+        channelMappings[ch.id] = {};
+      }
+      channelApiKeySet[ch.id] = ch.api_key_set;
+    });
+
+    tbody.innerHTML = channels.map(ch => {
+      const isHealthy = channelHealth[ch.name] !== false;
+      const isExpanded = expandedChannels.has(ch.id);
+      return `
+        <tr class="main-row ${isExpanded ? 'expanded' : ''}" data-id="${ch.id}" onclick="toggleChannelExpand(${ch.id})">
+          <td><span class="expand-icon">▶</span></td>
+          <td><span class="channel-dot" style="background:${colorMap[ch.name] || 'var(--accent-blue)'}"></span>${esc(ch.name)}</td>
+          <td class="mono">${esc(ch.base_url.replace(/^https?:\/\//, ''))}</td>
+          <td class="mono">${esc(ch.default_model || '-')}</td>
+          <td><span class="status-tag ${ch.protocol === 'anthropic' ? 'warn' : 'success'}">${ch.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI'}</span></td>
+          <td class="mono" style="font-size:13px;">${getMappingDisplay(ch.model_mapping)}</td>
+          <td><span class="status-tag ${ch.return_request_model ? 'success' : 'warn'}">${ch.return_request_model ? '开启' : '关闭'}</span></td>
+          <td><span class="status-tag ${ch.is_active ? (isHealthy ? 'success' : 'error') : 'warn'}">${ch.is_active ? (isHealthy ? '在线' : '离线') : '禁用'}</span></td>
+          <td class="mono">${ch.priority}</td>
+        </tr>
+        <tr class="edit-row ${isExpanded ? 'show' : ''}" data-id="${ch.id}">
+          <td colspan="9">
+            <div class="edit-form">
+              <div class="form-group">
+                <label>渠道名称</label>
+                <input type="text" id="chName-${ch.id}" value="${esc(ch.name)}">
+              </div>
+              <div class="form-group">
+                <label>Base URL</label>
+                <input type="text" id="chBaseUrl-${ch.id}" value="${esc(ch.base_url)}">
+              </div>
+              <div class="form-group">
+                <label>API Key ${ch.api_key_set ? '<span style="color:var(--accent-green);font-weight:normal;">(已设置)</span>' : '<span style="color:var(--accent-red);font-weight:normal;">(未设置)</span>'}</label>
+                <div style="display:flex;gap:8px;">
+                  <input type="password" id="chApiKey-${ch.id}" placeholder="${ch.api_key_set ? '输入新密钥以更新' : '请输入 API Key'}" style="flex:1">
+                  ${ch.api_key_set ? `<button class="btn btn-sm" onclick="event.stopPropagation(); loadChannelApiKey(${ch.id})" title="显示密钥">🔑</button>` : ''}
+                  <button class="btn btn-sm" onclick="event.stopPropagation(); toggleApiKeyVisibility(${ch.id})" id="chApiKeyToggle-${ch.id}">👁</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>默认模型 <button class="model-list-btn" onclick="event.stopPropagation(); fetchChannelModels(${ch.id})" id="fetchModelsBtn-${ch.id}">获取模型列表</button></label>
+                <input type="text" id="chModel-${ch.id}" value="${esc(ch.default_model || '')}" placeholder="点击上方按钮获取">
+                <div class="model-dropdown" id="modelDropdown-${ch.id}"></div>
+              </div>
+              <div class="form-group full-width">
+                <label>模型映射</label>
+                <div class="mapping-list" id="chMappingList-${ch.id}"></div>
+                <div class="mapping-add" style="display:flex;gap:8px;margin-top:8px;">
+                  <input type="text" placeholder="请求模型名" id="chMappingFrom-${ch.id}" style="flex:1">
+                  <span style="line-height:38px;">→</span>
+                  <input type="text" placeholder="实际模型名" id="chMappingTo-${ch.id}" style="flex:1">
+                  <button class="btn btn-sm" onclick="event.stopPropagation(); addMapping(${ch.id})">添加</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>超时时间 (ms)</label>
+                <input type="number" id="chTimeout-${ch.id}" value="${ch.timeout_ms || 30000}">
+              </div>
+              <div class="form-group">
+                <label>优先级</label>
+                <input type="number" id="chPriority-${ch.id}" value="${ch.priority || 0}">
+              </div>
+              <div class="form-group">
+                <label>始终返回请求模型名称</label>
+                <label class="toggle-label" onclick="event.stopPropagation()">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="chReturnRequestModel-${ch.id}" ${ch.return_request_model ? 'checked' : ''}>
+                    <span class="slider"></span>
+                  </label>
+                  <span class="toggle-hint">启用后，响应中的 model 字段将始终替换为客户端请求的模型名</span>
+                </label>
+              </div>
+              <div class="form-group">
+                <label>自动构建URL</label>
+                <label class="toggle-label" onclick="event.stopPropagation()">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="chAutoBuildUrl-${ch.id}" ${ch.auto_build_url !== 0 ? 'checked' : ''}>
+                    <span class="slider"></span>
+                  </label>
+                  <span class="toggle-hint">启用后，系统会自动识别提供商并构建正确的请求路径；关闭则直接使用您填写的 Base URL</span>
+                </label>
+              </div>
+              <div class="form-group">
+                <label>上游协议 <span style="color:var(--text-muted);font-weight:normal;">(后端 API 格式)</span></label>
+                <select id="chProtocol-${ch.id}" style="width:100%;padding:8px 12px;background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--border);border-radius:6px;font-size:14px;">
+                  <option value="openai" ${ch.protocol === 'openai' || !ch.protocol ? 'selected' : ''}>OpenAI (兼容格式)</option>
+                  <option value="anthropic" ${ch.protocol === 'anthropic' ? 'selected' : ''}>Anthropic (Claude API)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>支持函数调用</label>
+                <label class="toggle-label" onclick="event.stopPropagation()">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="chSupportsToolCalling-${ch.id}" ${ch.supports_tool_calling !== 0 ? 'checked' : ''}>
+                    <span class="slider"></span>
+                  </label>
+                  <span class="toggle-hint">关闭后，tools 参数将被转换为 System Prompt 模拟</span>
+                </label>
+              </div>
+              <div class="form-group">
+                <label>推理策略 <span style="color:var(--text-muted);font-weight:normal;">(处理 reasoning/thinking 字段)</span></label>
+                <select id="chReasoningStrategy-${ch.id}" style="width:100%;padding:8px 12px;background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--border);border-radius:6px;font-size:14px;">
+                  <option value="wrap" ${ch.reasoning_strategy === 'wrap' || !ch.reasoning_strategy ? 'selected' : ''}>wrap - 作为普通文本转发</option>
+                  <option value="strip" ${ch.reasoning_strategy === 'strip' ? 'selected' : ''}>strip - 直接丢弃</option>
+                  <option value="tag" ${ch.reasoning_strategy === 'tag' ? 'selected' : ''}>tag - 用 &lt;think&gt; 标签包裹</option>
+                </select>
+              </div>
+              <div class="form-group full-width">
+                <label>自定义请求头 <span style="color:var(--text-muted);font-weight:normal;">(JSON 格式，如 OpenRouter 需设置 HTTP-Referer 和 X-Title)</span></label>
+                <textarea id="chExtraHeaders-${ch.id}" rows="3" placeholder='{"HTTP-Referer": "https://your-app.com", "X-Title": "LLM Gateway"}' style="resize:vertical;font-family:var(--font-mono);font-size:13px;">${esc(ch.extra_headers && ch.extra_headers !== '{}' ? ch.extra_headers : '')}</textarea>
+              </div>
+              <div class="edit-actions">
+                <button class="btn btn-sm" onclick="event.stopPropagation(); testChannelConnection(${ch.id})" id="testBtn-${ch.id}">测试连接</button>
+                <button class="btn btn-sm" onclick="event.stopPropagation(); toggleChannel(${ch.id})">${ch.is_active ? '禁用' : '启用'}</button>
+                <button class="btn btn-sm" onclick="event.stopPropagation(); deleteChannel(${ch.id})">删除</button>
+                <button class="btn btn-sm btn-primary" onclick="event.stopPropagation(); saveChannelInline(${ch.id})">保存</button>
+              </div>
+            </div>
+          </td>
+        </tr>`;
+    }).join('');
+
+    channels.forEach(ch => renderMappingList(ch.id));
+
+    tfoot.innerHTML = `
+      <tr class="add-row" onclick="showAddChannelForm()">
+        <td colspan="9"><span class="add-icon">+</span>添加新渠道</td>
+      </tr>
+      <tr class="edit-row" id="addChannelRow">
+        <td colspan="9">
+          <div class="edit-form">
+            <div class="form-group">
+              <label>渠道名称</label>
+              <input type="text" id="newChName" placeholder="如: deepseek-api">
+            </div>
+            <div class="form-group">
+              <label>Base URL</label>
+              <input type="text" id="newChBaseUrl" placeholder="如: https://api.deepseek.com">
+            </div>
+            <div class="form-group">
+              <label>API Key <span style="color:var(--accent-red);font-weight:normal;">(必填)</span></label>
+              <div style="display:flex;gap:8px;">
+                <input type="password" id="newChApiKey" placeholder="sk-xxxx" style="flex:1">
+                <button class="btn btn-sm" onclick="event.stopPropagation(); toggleNewApiKeyVisibility()">👁</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>默认模型</label>
+              <input type="text" id="newChModel" placeholder="如: deepseek-chat">
+            </div>
+            <div class="form-group full-width">
+              <label>模型映射</label>
+              <div class="mapping-list" id="newChMappingList"></div>
+              <div class="mapping-add" style="display:flex;gap:8px;margin-top:8px;">
+                <input type="text" placeholder="请求模型名" id="newChMappingFrom" style="flex:1">
+                <span style="line-height:38px;">→</span>
+                <input type="text" placeholder="实际模型名" id="newChMappingTo" style="flex:1">
+                <button class="btn btn-sm" onclick="event.stopPropagation(); addNewMapping()">添加</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>超时时间 (ms)</label>
+              <input type="number" id="newChTimeout" value="30000">
+            </div>
+            <div class="form-group">
+              <label>优先级</label>
+              <input type="number" id="newChPriority" value="10">
+            </div>
+            <div class="form-group">
+              <label>始终返回请求模型名称</label>
+              <label class="toggle-label" onclick="event.stopPropagation()">
+                <label class="toggle-switch">
+                  <input type="checkbox" id="newChReturnRequestModel">
+                  <span class="slider"></span>
+                </label>
+                <span class="toggle-hint">启用后，响应中的 model 字段将始终替换为客户端请求的模型名</span>
+              </label>
+            </div>
+            <div class="form-group">
+              <label>自动构建URL</label>
+              <label class="toggle-label" onclick="event.stopPropagation()">
+                <label class="toggle-switch">
+                  <input type="checkbox" id="newChAutoBuildUrl" checked>
+                  <span class="slider"></span>
+                </label>
+                <span class="toggle-hint">启用后，系统会自动识别提供商并构建正确的请求路径；关闭则直接使用您填写的 Base URL</span>
+              </label>
+            </div>
+            <div class="form-group">
+              <label>上游协议 <span style="color:var(--text-muted);font-weight:normal;">(后端 API 格式)</span></label>
+              <select id="newChProtocol" style="width:100%;padding:8px 12px;background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--border);border-radius:6px;font-size:14px;">
+                <option value="openai" selected>OpenAI (兼容格式)</option>
+                <option value="anthropic">Anthropic (Claude API)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>支持函数调用</label>
+              <label class="toggle-label" onclick="event.stopPropagation()">
+                <label class="toggle-switch">
+                  <input type="checkbox" id="newChSupportsToolCalling" checked>
+                  <span class="slider"></span>
+                </label>
+                <span class="toggle-hint">关闭后，tools 参数将被转换为 System Prompt 模拟</span>
+              </label>
+            </div>
+            <div class="form-group">
+              <label>推理策略 <span style="color:var(--text-muted);font-weight:normal;">(处理 reasoning/thinking 字段)</span></label>
+              <select id="newChReasoningStrategy" style="width:100%;padding:8px 12px;background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--border);border-radius:6px;font-size:14px;">
+                <option value="wrap" selected>wrap - 作为普通文本转发</option>
+                <option value="strip">strip - 直接丢弃</option>
+                <option value="tag">tag - 用 &lt;think&gt; 标签包裹</option>
+              </select>
+            </div>
+            <div class="form-group full-width">
+              <label>自定义请求头 <span style="color:var(--text-muted);font-weight:normal;">(JSON 格式，如 OpenRouter 需设置 HTTP-Referer 和 X-Title)</span></label>
+              <textarea id="newChExtraHeaders" rows="3" placeholder='{"HTTP-Referer": "https://your-app.com", "X-Title": "LLM Gateway"}' style="resize:vertical;font-family:var(--font-mono);font-size:13px;"></textarea>
+            </div>
+            <div class="edit-actions">
+              <button class="btn btn-sm" onclick="event.stopPropagation(); hideAddChannelForm()">取消</button>
+              <button class="btn btn-sm btn-primary" onclick="event.stopPropagation(); submitChannelInline()">创建</button>
+            </div>
+          </div>
+        </td>
+      </tr>`;
+  } catch {}
+}
+
+let newChannelMapping = {};
+
+function renderNewMappingList() {
+  const list = document.getElementById('newChMappingList');
+  if (!list) return;
+  const entries = Object.entries(newChannelMapping);
+  if (entries.length === 0) {
+    list.innerHTML = '<div style="color:var(--text-muted);font-size:13px;">暂无映射</div>';
+    return;
+  }
+  list.innerHTML = entries.map(([from, to]) => `
+    <div class="mapping-item" style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);">
+      <span class="mono" style="flex:1">${esc(from)}</span>
+      <span>→</span>
+      <span class="mono" style="flex:1">${esc(to)}</span>
+      <button class="btn btn-sm btn-icon" onclick="event.stopPropagation(); removeNewMapping('${esc(from)}')" title="删除">×</button>
+    </div>
+  `).join('');
+}
+
+function addNewMapping() {
+  const from = document.getElementById('newChMappingFrom').value.trim();
+  const to = document.getElementById('newChMappingTo').value.trim();
+  if (!from || !to) return showToast('error', '请填写完整的映射信息');
+  newChannelMapping[from] = to;
+  document.getElementById('newChMappingFrom').value = '';
+  document.getElementById('newChMappingTo').value = '';
+  renderNewMappingList();
+}
+
+function removeNewMapping(from) {
+  delete newChannelMapping[from];
+  renderNewMappingList();
+}
+
+function showAddChannelForm() {
+  newChannelMapping = {};
+  renderNewMappingList();
+  document.getElementById('addChannelRow').classList.add('show');
+}
+
+function hideAddChannelForm() {
+  document.getElementById('addChannelRow').classList.remove('show');
+  document.getElementById('newChName').value = '';
+  document.getElementById('newChBaseUrl').value = '';
+  document.getElementById('newChApiKey').value = '';
+  document.getElementById('newChModel').value = '';
+  document.getElementById('newChTimeout').value = '30000';
+  document.getElementById('newChPriority').value = '10';
+  document.getElementById('newChReturnRequestModel').checked = false;
+  document.getElementById('newChAutoBuildUrl').checked = true;
+  document.getElementById('newChProtocol').value = 'openai';
+  document.getElementById('newChSupportsToolCalling').checked = true;
+  document.getElementById('newChReasoningStrategy').value = 'wrap';
+  document.getElementById('newChExtraHeaders').value = '';
+  newChannelMapping = {};
+  renderNewMappingList();
+}
+
+async function saveChannelInline(id) {
+  const fromInput = document.getElementById(`chMappingFrom-${id}`);
+  const toInput = document.getElementById(`chMappingTo-${id}`);
+  if (fromInput && toInput) {
+    const from = fromInput.value.trim();
+    const to = toInput.value.trim();
+    if (from || to) {
+      if (!from || !to) {
+        return showToast('error', '请完整填写映射信息或清空输入框');
+      }
+      if (!confirm('您有未添加的映射，是否先添加后再保存？')) {
+        fromInput.value = '';
+        toInput.value = '';
+      } else {
+        if (!channelMappings[id]) channelMappings[id] = {};
+        channelMappings[id][from] = to;
+        fromInput.value = '';
+        toInput.value = '';
+        renderMappingList(id);
+      }
+    }
+  }
+
+  const apiKey = document.getElementById(`chApiKey-${id}`).value.trim();
+  const hasApiKey = channelApiKeySet[id];
+  if (!hasApiKey && !apiKey) {
+    return showToast('error', '请输入 API Key');
+  }
+
+  const body = {
+    name: document.getElementById(`chName-${id}`).value.trim(),
+    base_url: document.getElementById(`chBaseUrl-${id}`).value.trim(),
+    default_model: document.getElementById(`chModel-${id}`).value.trim(),
+    model_mapping: JSON.stringify(channelMappings[id] || {}),
+    timeout_ms: parseInt(document.getElementById(`chTimeout-${id}`).value) || 30000,
+    priority: parseInt(document.getElementById(`chPriority-${id}`).value) || 0,
+    return_request_model: document.getElementById(`chReturnRequestModel-${id}`).checked ? 1 : 0,
+    auto_build_url: document.getElementById(`chAutoBuildUrl-${id}`).checked ? 1 : 0,
+    protocol: document.getElementById(`chProtocol-${id}`).value,
+    supports_tool_calling: document.getElementById(`chSupportsToolCalling-${id}`).checked ? 1 : 0,
+    reasoning_strategy: document.getElementById(`chReasoningStrategy-${id}`).value,
+  };
+  const extraHeadersStr = document.getElementById(`chExtraHeaders-${id}`).value.trim();
+  if (extraHeadersStr) {
+    try { JSON.parse(extraHeadersStr); body.extra_headers = extraHeadersStr; }
+    catch { return showToast('error', '自定义请求头格式错误，请输入有效的 JSON'); }
+  } else {
+    body.extra_headers = '{}';
+  }
+  if (apiKey) body.api_key = apiKey;
+
+  try {
+    const res = await api(`/admin/channels/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+    if (res.error) return showToast('error', res.error.message || '保存失败');
+    showToast('success', '渠道已更新');
+    const wasExpanded = expandedChannels.has(id);
+    await loadChannels();
+    if (wasExpanded) {
+      expandedChannels.add(id);
+      setTimeout(() => {
+        const mainRow = document.querySelector(`tr.main-row[data-id="${id}"]`);
+        const editRow = document.querySelector(`tr.edit-row[data-id="${id}"]`);
+        if (mainRow) mainRow.classList.add('expanded');
+        if (editRow) editRow.classList.add('show');
+        renderMappingList(id);
+      }, 50);
+    }
+  } catch { showToast('error', '保存失败'); }
+}
+
+async function submitChannelInline() {
+  const name = document.getElementById('newChName').value.trim();
+  const baseUrl = document.getElementById('newChBaseUrl').value.trim();
+  const apiKey = document.getElementById('newChApiKey').value.trim();
+  
+  if (!name || !baseUrl) return showToast('error', '请填写渠道名称和 Base URL');
+  if (!apiKey) return showToast('error', '请输入 API Key');
+  
+  const body = {
+    name,
+    base_url: baseUrl,
+    api_key: apiKey,
+    default_model: document.getElementById('newChModel').value.trim(),
+    model_mapping: JSON.stringify(newChannelMapping),
+    timeout_ms: parseInt(document.getElementById('newChTimeout').value) || 30000,
+    priority: parseInt(document.getElementById('newChPriority').value) || 10,
+    return_request_model: document.getElementById('newChReturnRequestModel').checked ? 1 : 0,
+    auto_build_url: document.getElementById('newChAutoBuildUrl').checked ? 1 : 0,
+    protocol: document.getElementById('newChProtocol').value,
+    supports_tool_calling: document.getElementById('newChSupportsToolCalling').checked ? 1 : 0,
+    reasoning_strategy: document.getElementById('newChReasoningStrategy').value,
+  };
+  const extraHeadersStr = document.getElementById('newChExtraHeaders').value.trim();
+  if (extraHeadersStr) {
+    try { JSON.parse(extraHeadersStr); body.extra_headers = extraHeadersStr; }
+    catch { return showToast('error', '自定义请求头格式错误，请输入有效的 JSON'); }
+  }
+  try {
+    const res = await api('/admin/channels', { method: 'POST', body: JSON.stringify(body) });
+    if (res.error) {
+      showToast('error', res.error.message || '创建失败');
+      return;
+    }
+    hideAddChannelForm();
+    showToast('success', '渠道创建成功');
+    loadChannels();
+  } catch { showToast('error', '创建失败'); }
+}
+
+async function testChannelConnection(id) {
+  const btn = document.getElementById(`testBtn-${id}`);
+  const originalText = btn.textContent;
+  btn.textContent = '测试中...';
+  btn.disabled = true;
+
+  const baseUrl = document.getElementById(`chBaseUrl-${id}`).value.trim();
+  const apiKeyInput = document.getElementById(`chApiKey-${id}`).value.trim();
+  
+  try {
+    const res = await api('/admin/channels');
+    const channel = res.data?.find(c => c.id === id);
+    
+    if (!apiKeyInput && !channel?.api_key_set) {
+      showToast('error', '请先设置 API Key');
+      btn.textContent = originalText;
+      btn.disabled = false;
+      return;
+    }
+
+    const startTime = Date.now();
+    const testRes = await api('/admin/channels/test', {
+      method: 'POST',
+      body: JSON.stringify({
+        base_url: baseUrl,
+        api_key: apiKeyInput || undefined,
+        channel_id: id,
+        protocol: document.getElementById(`chProtocol-${id}`).value,
+      })
+    });
+    const elapsed = Date.now() - startTime;
+
+    if (testRes.success) {
+      showToast('success', `✓ 连接成功! 模型: ${testRes.model_count || '?'}个, 耗时: ${elapsed}ms`);
+      if (channel) channelHealth[channel.name] = true;
+    } else {
+      showToast('error', `✗ ${testRes.error || '连接失败'}`);
+      if (channel) channelHealth[channel.name] = false;
+    }
+  } catch (err) {
+    showToast('error', '测试请求失败: ' + err.message);
+  }
+
+  btn.textContent = originalText;
+  btn.disabled = false;
+}
+
+async function fetchChannelModels(id) {
+  const btn = document.getElementById(`fetchModelsBtn-${id}`);
+  const dropdown = document.getElementById(`modelDropdown-${id}`);
+  const modelInput = document.getElementById(`chModel-${id}`);
+  
+  if (dropdown.classList.contains('show')) {
+    dropdown.classList.remove('show');
+    return;
+  }
+  
+  const baseUrl = document.getElementById(`chBaseUrl-${id}`).value.trim();
+  const apiKeyInput = document.getElementById(`chApiKey-${id}`).value.trim();
+  
+  try {
+    const res = await api('/admin/channels');
+    const channel = res.data?.find(c => c.id === id);
+    
+    if (!apiKeyInput && !channel?.api_key_set) {
+      showToast('error', '请先设置 API Key');
+      return;
+    }
+
+    dropdown.innerHTML = '<div class="model-dropdown-inner"><div class="model-option" style="color:var(--text-muted)">加载中...</div></div>';
+    dropdown.classList.add('show');
+
+    const modelsRes = await api('/admin/channels/models', {
+      method: 'POST',
+      body: JSON.stringify({
+        base_url: baseUrl,
+        api_key: apiKeyInput || undefined,
+        channel_id: id
+      })
+    });
+
+    if (modelsRes.error) {
+      dropdown.innerHTML = `<div class="model-dropdown-inner"><div class="model-option" style="color:var(--accent-red)">获取失败: ${modelsRes.error.message || '未知错误'}</div></div>`;
+      return;
+    }
+
+    const models = modelsRes.models || [];
+    if (models.length === 0) {
+      dropdown.innerHTML = '<div class="model-dropdown-inner"><div class="model-option" style="color:var(--text-muted)">无可用模型</div></div>';
+      return;
+    }
+
+    window['_chModels_' + id] = models;
+    renderChannelModelDropdown(id, models, '', false);
+  } catch (err) {
+    dropdown.innerHTML = `<div class="model-dropdown-inner"><div class="model-option" style="color:var(--accent-red)">请求失败: ${err.message}</div></div>`;
+  }
+}
+
+function renderChannelModelDropdown(id, models, filterText, freeOnly) {
+  const dropdown = document.getElementById(`modelDropdown-${id}`);
+  const keyword = (filterText || '').toLowerCase();
+  let filtered = models;
+  if (freeOnly) {
+    filtered = filtered.filter(m => m.id.toLowerCase().includes(':free') || m.id.toLowerCase().includes('free'));
+  }
+  if (keyword) {
+    filtered = filtered.filter(m => m.id.toLowerCase().includes(keyword) || (m.owned_by || '').toLowerCase().includes(keyword));
+  }
+
+  let html = '<div class="model-dropdown-inner">';
+  html += `<div class="model-filter-bar">
+    <input type="text" class="model-filter-input" placeholder="搜索模型..." value="${esc(filterText || '')}" oninput="filterChannelModels(${id})">
+    <button class="model-filter-free-btn${freeOnly ? ' active' : ''}" onclick="toggleChannelFreeFilter(${id})">Free</button>
+  </div>`;
+  if (filtered.length === 0) {
+    html += '<div class="model-option" style="color:var(--text-muted);justify-content:center">无匹配模型</div>';
+  } else {
+    filtered.forEach(m => {
+      html += `<div class="model-option" onclick="selectModel(${id}, '${esc(m.id)}')">
+        <span class="model-id">${esc(m.id)}</span>
+        <span class="model-owner">${esc(m.owned_by || '')}</span>
+      </div>`;
+    });
+  }
+  html += '</div>';
+  dropdown.innerHTML = html;
+  const input = dropdown.querySelector('.model-filter-input');
+  if (input && filterText !== undefined) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+}
+
+function filterChannelModels(id) {
+  const dropdown = document.getElementById(`modelDropdown-${id}`);
+  const input = dropdown.querySelector('.model-filter-input');
+  const freeBtn = dropdown.querySelector('.model-filter-free-btn');
+  const filterText = input ? input.value : '';
+  const freeOnly = freeBtn ? freeBtn.classList.contains('active') : false;
+  const models = window['_chModels_' + id] || [];
+  renderChannelModelDropdown(id, models, filterText, freeOnly);
+}
+
+function toggleChannelFreeFilter(id) {
+  const dropdown = document.getElementById(`modelDropdown-${id}`);
+  const input = dropdown.querySelector('.model-filter-input');
+  const freeBtn = dropdown.querySelector('.model-filter-free-btn');
+  const filterText = input ? input.value : '';
+  const freeOnly = freeBtn ? !freeBtn.classList.contains('active') : true;
+  const models = window['_chModels_' + id] || [];
+  renderChannelModelDropdown(id, models, filterText, freeOnly);
+}
+
+function selectModel(id, modelId) {
+  document.getElementById(`chModel-${id}`).value = modelId;
+  document.getElementById(`modelDropdown-${id}`).classList.remove('show');
+}
+
+async function toggleChannel(id) {
+  try {
+    await api(`/admin/channels/${id}/toggle`, { method: 'PATCH' });
+    showToast('success', '渠道状态已切换');
+    loadChannels();
+  } catch { showToast('error', '操作失败'); }
+}
+
+async function deleteChannel(id) {
+  if (!confirm('确认删除此渠道？')) return;
+  try {
+    await api(`/admin/channels/${id}`, { method: 'DELETE' });
+    showToast('success', '渠道已删除');
+    loadChannels();
+  } catch { showToast('error', '删除失败'); }
+}
+
+let visibleKeys = new Set();
+
+function toggleKeyVisibility(id) {
+  if (visibleKeys.has(id)) {
+    visibleKeys.delete(id);
+  } else {
+    visibleKeys.add(id);
+  }
+  loadKeys();
+}
+
+function copyToClipboard(text) {
+  navigator.clipboard.writeText(text).then(() => {
+    showToast('success', '已复制到剪贴板');
+  }).catch(() => {
+    showToast('error', '复制失败');
+  });
+}
+
+function copyNewKey() {
+  if (newGeneratedKey) {
+    navigator.clipboard.writeText(newGeneratedKey).then(() => {
+      const btn = document.getElementById('copyKeyBtn');
+      btn.textContent = '✓ 已复制';
+      setTimeout(() => { btn.textContent = '📋 复制'; }, 2000);
+    }).catch(() => {
+      showToast('error', '复制失败');
+    });
+  }
+}
+
+function copyKeyFromData(id) {
+  const el = document.getElementById('key-' + id);
+  if (el) {
+    const fullKey = el.getAttribute('data-full');
+    if (fullKey) {
+      navigator.clipboard.writeText(fullKey).then(() => {
+        showToast('success', '已复制到剪贴板');
+      }).catch(() => {
+        showToast('error', '复制失败');
+      });
+    }
+  }
+}
+
+async function loadKeys() {
+  try {
+    const res = await api('/admin/keys');
+    const keys = res.data || [];
+    const tbody = document.getElementById('keyTableBody');
+    tbody.innerHTML = keys.map(k => {
+      const isVisible = visibleKeys.has(k.id);
+      const displayKey = k.key_full || k.key_prefix;
+      const maskedKey = k.key_prefix;
+      return `<tr>
+        <td>${esc(k.name)}</td>
+        <td>
+          <div class="key-display">
+            <span class="key-value ${isVisible ? 'visible' : 'masked'}" id="key-${k.id}" data-full="${esc(displayKey)}">${esc(isVisible ? displayKey : maskedKey)}</span>
+            <button class="btn btn-sm btn-icon" onclick="toggleKeyVisibility('${k.id}')" title="${isVisible ? '隐藏' : '显示'}">${isVisible ? '🙈' : '👁'}</button>
+            <button class="btn btn-sm btn-icon" onclick="copyKeyFromData('${k.id}')" title="复制">📋</button>
+          </div>
+        </td>
+        <td><span class="status-tag ${k.is_active ? 'success' : 'warn'}">${k.is_active ? '启用' : '禁用'}</span></td>
+        <td class="mono">${k.rate_limit_rpm}</td>
+        <td class="mono">${k.rate_limit_tpm}</td>
+        <td class="mono">${(k.created_at || '').slice(0, 10)}</td>
+        <td><button class="btn btn-sm" onclick="deleteKey('${k.id}')">删除</button></td>
+      </tr>`;
+    }).join('');
+  } catch {}
+}
+
+async function deleteKey(id) {
+  if (!confirm('确认删除此密钥？')) return;
+  try {
+    await api(`/admin/keys/${id}`, { method: 'DELETE' });
+    showToast('success', '密钥已删除');
+    loadKeys();
+  } catch { showToast('error', '删除失败'); }
+}
+
+async function submitKey() {
+  const body = {
+    name: document.getElementById('keyName').value.trim(),
+    rate_limit_rpm: parseInt(document.getElementById('keyRpm').value) || 60,
+    rate_limit_tpm: parseInt(document.getElementById('keyTpm').value) || 100000,
+    allowed_models: document.getElementById('keyModels').value.trim(),
+  };
+  if (!body.name) return showToast('error', '请填写密钥名称');
+  try {
+    const res = await api('/admin/keys', { method: 'POST', body: JSON.stringify(body) });
+    if (res.error) {
+      showToast('error', res.error.message || '创建失败');
+      return;
+    }
+    closeModal('addKeyModal');
+    document.getElementById('keyName').value = '';
+    document.getElementById('keyRpm').value = '60';
+    document.getElementById('keyTpm').value = '100000';
+    document.getElementById('keyModels').value = '*';
+    if (res.data?.fullKey) {
+      newGeneratedKey = res.data.fullKey;
+      document.getElementById('newKeyDisplay').textContent = newGeneratedKey;
+      openModal('showKeyModal');
+    } else {
+      showToast('success', '密钥创建成功');
+    }
+    loadKeys();
+  } catch { showToast('error', '创建失败'); }
+}
+
+async function loadLogs() {
+  try {
+    const channel = document.getElementById('logChannelFilter').value;
+    const status = document.getElementById('logStatusFilter').value;
+    let url = '/admin/logs?page=1&limit=50';
+    if (channel) url += '&channel=' + channel;
+    if (status) url += '&status=' + status;
+
+    const res = await api(url);
+    const logs = res.data || [];
+    const tbody = document.getElementById('logTableBody');
+    tbody.innerHTML = logs.map(l => {
+      const statusClass = l.status_code >= 200 && l.status_code < 300 ? 'success' : l.status_code === 429 ? 'warn' : 'error';
+      return `<tr class="log-row" onclick="showLogDetail(${l.id})">
+        <td class="mono">${(l.created_at || '').slice(11, 19)}</td>
+        <td>${esc(l.model_requested)}</td>
+        <td><span class="channel-dot" style="background:var(--accent-purple)"></span>${esc(l.target_channel)}</td>
+        <td><span class="status-tag ${statusClass}">${l.status_code}</span></td>
+        <td class="mono">${l.latency_ms}ms</td>
+        <td class="mono">${l.total_tokens > 0 ? l.total_tokens.toLocaleString() : '-'}</td>
+        <td>${l.is_stream ? '✓' : '✗'}</td>
+      </tr>`;
+    }).join('');
+  } catch {}
+}
+
+async function showLogDetail(id) {
+  try {
+    const res = await api('/admin/logs/' + id);
+    const log = res.data;
+    if (!log) { showToast('error', '日志不存在'); return; }
+
+    const statusClass = log.status_code >= 200 && log.status_code < 300 ? 'success' : log.status_code === 429 ? 'warn' : 'error';
+    let reqBody = '';
+    let respBody = '';
+    try { reqBody = log.request_body ? JSON.stringify(JSON.parse(log.request_body), null, 2) : ''; } catch { reqBody = log.request_body || ''; }
+    try { respBody = log.response_body ? JSON.stringify(JSON.parse(log.response_body), null, 2) : ''; } catch { respBody = log.response_body || ''; }
+
+    let rateLimitSection = '';
+    if (log.status_code === 429 && log.response_headers) {
+      try {
+        const headers = JSON.parse(log.response_headers);
+        const rateLimitInfo = [];
+        
+        if (headers['x-ratelimit-limit']) {
+          rateLimitInfo.push({ label: '请求上限', value: headers['x-ratelimit-limit'], desc: '该模型允许的请求上限' });
+        }
+        if (headers['x-ratelimit-remaining']) {
+          rateLimitInfo.push({ label: '剩余额度', value: headers['x-ratelimit-remaining'], desc: '当前时间窗口内剩余的请求次数' });
+        }
+        if (headers['retry-after']) {
+          rateLimitInfo.push({ label: '重试等待', value: headers['retry-after'] + ' 秒', desc: '需要等待的时间后才能再次请求' });
+        }
+        if (headers['x-ratelimit-reset']) {
+          rateLimitInfo.push({ label: '重置时间', value: headers['x-ratelimit-reset'], desc: '速率限制重置的时间点' });
+        }
+        if (headers['x-request-id']) {
+          rateLimitInfo.push({ label: '请求 ID', value: headers['x-request-id'], desc: '上游请求的唯一标识' });
+        }
+
+        if (rateLimitInfo.length > 0) {
+          rateLimitSection = `
+            <div class="log-detail-section">
+              <div class="log-detail-content">
+                <div class="content-label">⚠️ 速率限制详情 (HTTP 429)</div>
+                <div style="background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.3);border-radius:8px;padding:16px;margin-top:8px;">
+                  <div style="margin-bottom:12px;color:var(--accent-yellow);font-size:14px;">
+                    <strong>请求被限速</strong> - ${HTTP_ERROR_TRANSLATIONS[429] || '触发速率限制'}
+                  </div>
+                  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
+                    ${rateLimitInfo.map(item => `
+                      <div style="background:var(--bg-secondary);border-radius:6px;padding:12px;">
+                        <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">${esc(item.label)}</div>
+                        <div style="font-size:16px;font-weight:600;color:var(--text-primary);font-family:var(--font-mono);">${esc(item.value)}</div>
+                        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">${esc(item.desc)}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+      } catch (e) {
+        console.error('Failed to parse response_headers:', e);
+      }
+    }
+
+    let errorTranslationSection = '';
+    if (log.status_code >= 400 && log.error_message) {
+      const httpTranslation = HTTP_ERROR_TRANSLATIONS[log.status_code] || '';
+      let errorType = '';
+      try {
+        const respData = JSON.parse(log.response_body || '{}');
+        errorType = respData.error?.type || '';
+      } catch {}
+      const typeTranslation = ERROR_TYPE_TRANSLATIONS[errorType] || '';
+      
+      if (httpTranslation || typeTranslation) {
+        errorTranslationSection = `
+          <div style="background:rgba(248,113,113,0.1);border:1px solid rgba(248,113,113,0.3);border-radius:8px;padding:12px;margin-bottom:12px;">
+            ${httpTranslation ? `<div style="margin-bottom:8px;"><strong style="color:var(--accent-red);">HTTP ${log.status_code}:</strong> <span style="color:var(--text-secondary);">${esc(httpTranslation)}</span></div>` : ''}
+            ${typeTranslation ? `<div><strong style="color:var(--accent-red);">错误类型:</strong> <span style="color:var(--text-secondary);">${esc(typeTranslation)} (${esc(errorType)})</span></div>` : ''}
+          </div>
+        `;
+      }
+    }
+
+    const body = document.getElementById('logDetailBody');
+    body.innerHTML = `
+      <div class="log-detail-section">
+        <div class="log-detail-meta">
+          <div class="meta-item"><span class="meta-label">请求 ID</span><span class="meta-value">${esc(log.request_id)}</span></div>
+          <div class="meta-item"><span class="meta-label">请求模型</span><span class="meta-value">${esc(log.model_requested)}</span></div>
+          <div class="meta-item"><span class="meta-label">实际模型</span><span class="meta-value">${esc(log.model_actual || '-')}</span></div>
+          <div class="meta-item"><span class="meta-label">路由渠道</span><span class="meta-value">${esc(log.target_channel)}</span></div>
+          <div class="meta-item"><span class="meta-label">状态码</span><span class="meta-value"><span class="status-tag ${statusClass}">${log.status_code}</span></span></div>
+          <div class="meta-item"><span class="meta-label">延迟</span><span class="meta-value">${log.latency_ms}ms</span></div>
+          <div class="meta-item"><span class="meta-label">Prompt Tokens</span><span class="meta-value">${log.prompt_tokens}</span></div>
+          <div class="meta-item"><span class="meta-label">Completion Tokens</span><span class="meta-value">${log.completion_tokens}</span></div>
+          <div class="meta-item"><span class="meta-label">Total Tokens</span><span class="meta-value">${log.total_tokens}</span></div>
+          <div class="meta-item"><span class="meta-label">流式</span><span class="meta-value">${log.is_stream ? '✓' : '✗'}</span></div>
+          <div class="meta-item"><span class="meta-label">客户端 IP</span><span class="meta-value">${esc(log.client_ip || '-')}</span></div>
+          <div class="meta-item"><span class="meta-label">时间</span><span class="meta-value">${esc(log.created_at)}</span></div>
+        </div>
+      </div>
+      ${log.error_message ? `<div class="log-detail-section"><div class="log-detail-content"><div class="content-label">❌ 错误信息</div>${errorTranslationSection}<pre class="log-detail-pre" style="color:var(--accent-red);">${esc(log.error_message)}</pre></div></div>` : ''}
+      ${rateLimitSection}
+      <div class="log-detail-section">
+        <div class="log-detail-content">
+          <div class="content-label">📤 请求内容 <button class="copy-btn" onclick="copyLogContent('req')">📋 复制</button></div>
+          <pre class="log-detail-pre" id="logReqPre">${reqBody ? esc(reqBody) : '<span style="color:var(--text-muted)">无请求内容记录</span>'}</pre>
+        </div>
+      </div>
+      <div class="log-detail-section">
+        <div class="log-detail-content">
+          <div class="content-label">📥 响应内容 <button class="copy-btn" onclick="copyLogContent('resp')">📋 复制</button></div>
+          <pre class="log-detail-pre" id="logRespPre">${respBody ? esc(respBody) : '<span style="color:var(--text-muted)">无响应内容记录</span>'}</pre>
+        </div>
+      </div>
+    `;
+    openModal('logDetailModal');
+  } catch { showToast('error', '加载日志详情失败'); }
+}
+
+function copyLogContent(type) {
+  const el = type === 'req' ? document.getElementById('logReqPre') : document.getElementById('logRespPre');
+  if (el) copyToClipboard(el.textContent);
+}
+
+async function loadChannelFilterOptions() {
+  try {
+    const res = await api('/admin/channels');
+    const channels = res.data || [];
+    const sel = document.getElementById('logChannelFilter');
+    sel.innerHTML = '<option value="">全部渠道</option>';
+    channels.forEach(ch => {
+      const opt = document.createElement('option');
+      opt.value = ch.name;
+      opt.textContent = ch.name;
+      sel.appendChild(opt);
+    });
+  } catch {}
+}
+
+async function loadSettings() {
+  document.getElementById('gatewayUrl').textContent = API_BASE;
+  try {
+    const [chRes, keyRes, statsRes] = await Promise.all([
+      api('/admin/channels'),
+      api('/admin/keys'),
+      api('/admin/stats/overview')
+    ]);
+    const channels = chRes.data || [];
+    const keys = keyRes.data || [];
+    const stats = statsRes.data || {};
+    document.getElementById('activeChannels').textContent = channels.filter(c => c.is_active).length;
+    document.getElementById('activeKeys').textContent = keys.filter(k => k.is_active).length;
+    document.getElementById('todayLogs').textContent = formatNumber(stats.total_requests || 0);
+  } catch {}
+}
+
+function drawTopology(channels) {
+  const canvas = document.getElementById('topologyCanvas');
+  const ctx = canvas.getContext('2d');
+  const rect = canvas.parentElement.getBoundingClientRect();
+  
+  const channelList = channels || [];
+  const channelCount = channelList.length;
+  const maxPerRow = 6;
+  const rows = Math.ceil(channelCount / maxPerRow);
+  const baseHeight = 320;
+  const extraHeightPerRow = 80;
+  const dynamicHeight = Math.max(baseHeight, baseHeight + (rows - 1) * extraHeightPerRow);
+  
+  canvas.width = rect.width - 56;
+  canvas.height = dynamicHeight;
+  canvas.style.height = dynamicHeight + 'px';
+  const w = canvas.width, h = canvas.height;
+
+  ctx.clearRect(0, 0, w, h);
+
+  const gateway = { x: w * 0.5, y: h * 0.25 };
+  const clients = [
+    { x: w * 0.15, y: h * 0.06, label: 'ChatBox', icon: '💬' },
+    { x: w * 0.5, y: h * 0.04, label: 'IDE 插件', icon: '🖥' },
+    { x: w * 0.85, y: h * 0.06, label: 'curl / SDK', icon: '⌨' }
+  ];
+
+  const colorMap = { 'deepseek-api': '#4f8ff7', 'openai-api': '#34d399', 'local-glm': '#a78bfa' };
+  const colors = ['#4f8ff7', '#34d399', '#a78bfa', '#fbbf24', '#f87171', '#06b6d4', '#ec4899', '#84cc16'];
+  
+  const backends = channelList.map((ch, i) => {
+    const row = Math.floor(i / maxPerRow);
+    const col = i % maxPerRow;
+    const countInRow = Math.min(maxPerRow, channelCount - row * maxPerRow);
+    const rowWidth = countInRow > 1 ? 0.7 : 0.3;
+    const startX = (1 - rowWidth) / 2;
+    const spacing = countInRow > 1 ? rowWidth / (countInRow - 1) : 0;
+    
+    return {
+      x: w * (startX + (countInRow > 1 ? col * spacing : 0.5)),
+      y: h * (0.55 + row * 0.2),
+      label: ch.name,
+      color: colorMap[ch.name] || colors[i % colors.length],
+      active: ch.is_active && channelHealth[ch.name] !== false
+    };
+  });
+
+  function drawArrow(fx, fy, tx, ty, color) {
+    const headLen = 8;
+    const angle = Math.atan2(ty - fy, tx - fx);
+    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(tx, ty);
+    ctx.strokeStyle = color || '#2a2d3a'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(tx, ty);
+    ctx.lineTo(tx - headLen * Math.cos(angle - Math.PI / 6), ty - headLen * Math.sin(angle - Math.PI / 6));
+    ctx.lineTo(tx - headLen * Math.cos(angle + Math.PI / 6), ty - headLen * Math.sin(angle + Math.PI / 6));
+    ctx.closePath(); ctx.fillStyle = color || '#2a2d3a'; ctx.fill();
+  }
+
+  clients.forEach(c => drawArrow(c.x, c.y + 22, gateway.x, gateway.y - 22, '#565a6e'));
+  backends.forEach(b => drawArrow(gateway.x, gateway.y + 22, b.x, b.y - 22, b.color));
+
+  ctx.textAlign = 'center';
+  clients.forEach(c => {
+    ctx.font = '20px sans-serif'; ctx.fillText(c.icon, c.x, c.y + 4);
+    ctx.font = '14px -apple-system,sans-serif'; ctx.fillStyle = '#a0a4b8'; ctx.fillText(c.label, c.x, c.y + 24);
+  });
+
+  ctx.beginPath(); ctx.arc(gateway.x, gateway.y, 28, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(79,143,247,0.15)'; ctx.fill();
+  ctx.strokeStyle = '#4f8ff7'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.font = 'bold 12px sans-serif'; ctx.fillStyle = '#4f8ff7'; ctx.fillText('GW', gateway.x, gateway.y + 4);
+  ctx.font = '14px sans-serif'; ctx.fillStyle = '#a0a4b8'; ctx.fillText('Gateway', gateway.x, gateway.y + 48);
+
+  backends.forEach(b => {
+    ctx.beginPath(); ctx.arc(b.x, b.y, 10, 0, Math.PI * 2);
+    ctx.fillStyle = b.color; ctx.fill();
+    ctx.font = '14px sans-serif'; ctx.fillStyle = '#e4e6ed'; ctx.fillText(b.label, b.x, b.y + 28);
+    ctx.font = '12px sans-serif'; ctx.fillStyle = b.active ? '#34d399' : '#f87171';
+    ctx.fillText(b.active ? '在线' : '离线', b.x, b.y + 44);
+  });
+}
+
+async function loadTPS() {
+  try {
+    const res = await api('/admin/stats/timeline?granularity=hour&range=1h');
+    const data = res.data || [];
+    if (data.length > 0) {
+      const latest = data[data.length - 1];
+      const tps = latest.total_requests ? (latest.total_requests / 3600).toFixed(2) : 0;
+      if (chartTPS.data.datasets[0].data.length > 20) chartTPS.data.datasets[0].data.shift();
+      chartTPS.data.datasets[0].data.push(parseFloat(tps));
+      chartTPS.data.labels = chartTPS.data.datasets[0].data.map(() => '');
+      chartTPS.update('none');
+    }
+  } catch {}
+}
+
+async function loadAllData() {
+  await checkChannelHealth();
+  await Promise.all([
+    loadOverview(),
+    loadTimeline(),
+    loadChannelStats(),
+    loadChannels(),
+    loadKeys(),
+    loadLogs(),
+    loadChannelFilterOptions(),
+    loadSettings(),
+  ]);
+  try {
+    const chRes = await api('/admin/channels');
+    drawTopology(chRes.data || []);
+  } catch {}
+}
+
+function navigateTo(page) {
+  document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+  const navItem = document.querySelector(`.nav-item[data-page="${page}"]`);
+  if (navItem) navItem.classList.add('active');
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  const pageEl = document.getElementById(`page-${page}`);
+  if (pageEl) pageEl.classList.add('active');
+
+  const titles = { overview:'总览', topology:'拓扑', channels:'渠道管理', keys:'密钥管理', logs:'请求日志', settings:'系统设置', help:'使用说明', connectivity:'连通测试' };
+  document.getElementById('pageTitle').textContent = titles[page] || page;
+  document.getElementById('addKeyBtn').style.display = page === 'keys' ? 'flex' : 'none';
+
+  if (page === 'topology') {
+    api('/admin/channels').then(res => {
+      setTimeout(() => drawTopology(res.data || []), 50);
+    }).catch(() => {});
+  }
+  
+  if (page === 'connectivity') {
+    loadConnChannels();
+  }
+}
+
+document.querySelectorAll('.nav-item').forEach(item => {
+  item.addEventListener('click', () => {
+    const page = item.dataset.page;
+    window.location.hash = page;
+  });
+});
+
+window.addEventListener('hashchange', () => {
+  const page = window.location.hash.slice(1) || 'overview';
+  navigateTo(page);
+});
+
+const initialPage = window.location.hash.slice(1) || 'overview';
+navigateTo(initialPage);
+
+document.getElementById('addKeyBtn').addEventListener('click', () => openModal('addKeyModal'));
+document.getElementById('refreshBtn').addEventListener('click', () => { showToast('info', '刷新中...'); loadAllData(); });
+document.getElementById('logChannelFilter').addEventListener('change', loadLogs);
+document.getElementById('logStatusFilter').addEventListener('change', loadLogs);
+
+document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  overlay.addEventListener('mousedown', e => {
+    if (e.target === overlay) overlay.classList.remove('show');
+  });
+});
+
+document.querySelectorAll('.modal').forEach(modal => {
+  modal.addEventListener('mousedown', e => e.stopPropagation());
+  modal.addEventListener('click', e => e.stopPropagation());
+});
+
+initCharts();
+loadAllData();
+
+setInterval(() => { loadOverview(); loadTPS(); }, 10000);
+setInterval(() => {
+  const anyModalOpen = document.querySelector('.modal-overlay.show');
+  const anyEditRowOpen = document.querySelector('tr.edit-row.show');
+  if (anyModalOpen || anyEditRowOpen) return;
+  loadAllData();
+}, 60000);
+
+window.addEventListener('resize', () => {
+  if (document.getElementById('page-topology').classList.contains('active')) {
+    api('/admin/channels').then(res => drawTopology(res.data || [])).catch(() => {});
+  }
+});
+
+function buildChatEndpoint(baseUrl) {
+  if (!baseUrl) return baseUrl;
+  let url = baseUrl.trim().replace(/\/$/, '');
+  if (url.includes('/chat/completions')) {
+    return url;
+  }
+  if (url.match(/\/v1(\/|$)/)) {
+    return url.replace(/\/v1.*$/, '/v1/chat/completions');
+  }
+  return url + '/v1/chat/completions';
+}
+
+function toggleConnApiKey() {
+  const input = document.getElementById('connApiKey');
+  input.type = input.type === 'password' ? 'text' : 'password';
+}
+
+function toggleConnAdvanced() {
+  const s = document.getElementById('connAdvanced');
+  const t = document.querySelector('.conn-advanced-toggle');
+  s.classList.toggle('show');
+  t.textContent = s.classList.contains('show') ? '▼ 高级设置' : '▶ 高级设置';
+}
+
+function setConnStatus(state, text) {
+  const dot = document.getElementById('connStatusDot');
+  const txt = document.getElementById('connStatusText');
+  dot.className = 'status-dot ' + state;
+  txt.className = 'status-text' + (state === 'ok' ? ' ok' : state === 'fail' ? ' fail' : '');
+  txt.textContent = text;
+}
+
+function addConnMsg(role, content, extra) {
+  const empty = document.getElementById('connEmpty');
+  if (empty) empty.remove();
+  const area = document.getElementById('connChatArea');
+  const div = document.createElement('div');
+  div.className = 'conn-msg ' + role;
+  const icons = { user: '👤', assistant: '🤖', system: 'ℹ️', error: '❌' };
+  const names = { user: '你', assistant: '模型', system: '系统', error: '错误' };
+  let headerHTML = `<div class="conn-msg-header"><span>${icons[role]}</span> ${names[role]}`;
+  if (extra) headerHTML += extra;
+  headerHTML += '</div>';
+  div.innerHTML = headerHTML + `<div class="conn-msg-body">${esc(content)}</div>`;
+  area.appendChild(div);
+  area.scrollTop = area.scrollHeight;
+}
+
+function showConnRequest(endpoint, headers, body, respData) {
+  document.getElementById('connRequestCard').style.display = '';
+  document.getElementById('connReqUrl').textContent = 'POST ' + endpoint;
+  let headerLines = '';
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === 'authorization') {
+      const masked = v.replace('Bearer ', '').slice(0, 7) + '***' + v.replace('Bearer ', '').slice(-4);
+      headerLines += `${k}: Bearer ${masked}\n`;
+    } else {
+      headerLines += `${k}: ${v}\n`;
+    }
+  }
+  document.getElementById('connReqHeaders').textContent = headerLines.trimEnd();
+  document.getElementById('connReqBody').textContent = JSON.stringify(body, null, 2);
+  if (respData) {
+    document.getElementById('connRespSection').style.display = '';
+    document.getElementById('connReqResp').textContent = JSON.stringify(respData, null, 2);
+  } else {
+    document.getElementById('connRespSection').style.display = 'none';
+  }
+  document.getElementById('connRequestCard').scrollIntoView({ behavior: 'smooth', block: 'end' });
+}
+
+function updateConnTokenStats(usage, latencyMs) {
+  document.getElementById('connTokenStats').style.display = '';
+  document.getElementById('connPromptTokens').textContent = usage.prompt_tokens ?? '-';
+  document.getElementById('connCompletionTokens').textContent = usage.completion_tokens ?? '-';
+  document.getElementById('connTotalTokens').textContent = usage.total_tokens ?? '-';
+  document.getElementById('connLatency').textContent = latencyMs != null ? latencyMs + 'ms' : '-';
+}
+
+async function testConnConnectivity() {
+  const url = document.getElementById('connApiUrl').value.trim();
+  const key = document.getElementById('connApiKey').value.trim();
+  const model = document.getElementById('connModel').value.trim() || 'gpt-3.5-turbo';
+  
+  if (!url || !key) {
+    setConnStatus('fail', '请填写 API URL 和 API Key');
+    return;
+  }
+
+  const btn = document.getElementById('connTestBtn');
+  btn.disabled = true;
+  setConnStatus('testing', '正在测试连通性...');
+
+  const endpoint = buildChatEndpoint(url);
+  const body = { model, messages: [{ role: 'user', content: 'Hi' }], max_tokens: 5 };
+  const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key };
+
+  const startTime = performance.now();
+
+  try {
+    const resp = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+    const elapsed = Math.round(performance.now() - startTime);
+    let data;
+    try { data = await resp.json(); } catch { data = {}; }
+
+    if (!resp.ok) {
+      const errMsg = data.error?.message || JSON.stringify(data.error) || resp.statusText;
+      setConnStatus('fail', `连接失败 (${resp.status}): ${errMsg}`);
+      addConnMsg('error', `HTTP ${resp.status}: ${errMsg}`);
+      showConnRequest(endpoint, headers, body, data);
+      return;
+    }
+
+    const modelUsed = data.model || model;
+    setConnStatus('ok', `连接成功 ✓  模型: ${modelUsed}  耗时: ${elapsed}ms`);
+    if (data.usage) updateConnTokenStats(data.usage, elapsed);
+    addConnMsg('system', `连通性测试通过！模型: ${modelUsed}，耗时: ${elapsed}ms`);
+    showConnRequest(endpoint, headers, body, data);
+  } catch (err) {
+    const elapsed = Math.round(performance.now() - startTime);
+    setConnStatus('fail', `连接失败: ${err.message}`);
+    addConnMsg('error', `${err.message} (耗时: ${elapsed}ms)\n\n可能原因:\n1. URL 不正确\n2. API Key 无效\n3. 网络不通或存在 CORS 限制`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function sendConnMessage() {
+  const input = document.getElementById('connChatInput');
+  const text = input.value.trim();
+  if (!text) return;
+
+  const url = document.getElementById('connApiUrl').value.trim();
+  const key = document.getElementById('connApiKey').value.trim();
+  const model = document.getElementById('connModel').value.trim() || 'gpt-3.5-turbo';
+
+  if (!url || !key) {
+    addConnMsg('error', '请先填写 API URL 和 API Key');
+    return;
+  }
+
+  input.value = '';
+  addConnMsg('user', text);
+
+  const endpoint = buildChatEndpoint(url);
+  const body = {
+    model,
+    messages: [{ role: 'user', content: text }],
+    temperature: parseFloat(document.getElementById('connTemp').value),
+    max_tokens: parseInt(document.getElementById('connMaxTokens').value)
+  };
+  const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key };
+
+  const startTime = performance.now();
+
+  try {
+    const resp = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+    const elapsed = Math.round(performance.now() - startTime);
+    let data;
+    try { data = await resp.json(); } catch { data = {}; }
+
+    if (!resp.ok) {
+      const errMsg = data.error?.message || JSON.stringify(data.error) || resp.statusText;
+      addConnMsg('error', `HTTP ${resp.status}: ${errMsg}`);
+      showConnRequest(endpoint, headers, body, data);
+      return;
+    }
+
+    const reply = data.choices?.[0]?.message?.content || '(无回复内容)';
+    addConnMsg('assistant', reply, ` <span style="margin-left:auto;font-size:11px;color:var(--text-muted)">${elapsed}ms</span>`);
+    if (data.usage) updateConnTokenStats(data.usage, elapsed);
+    showConnRequest(endpoint, headers, body, data);
+  } catch (err) {
+    const elapsed = Math.round(performance.now() - startTime);
+    addConnMsg('error', `${err.message} (耗时: ${elapsed}ms)`);
+  }
+}
+
+async function fetchConnModels() {
+  const url = document.getElementById('connApiUrl').value.trim();
+  const key = document.getElementById('connApiKey').value.trim();
+
+  if (!url || !key) {
+    addConnMsg('error', '请先填写 API URL 和 API Key');
+    return;
+  }
+
+  const dropdown = document.getElementById('connModelDropdown');
+  dropdown.innerHTML = '<div class="model-dropdown-inner"><div class="model-option" style="color:var(--text-muted)">加载中...</div></div>';
+  dropdown.classList.add('show');
+
+  try {
+    const modelsUrl = buildModelsUrl(url);
+    const resp = await fetch(modelsUrl, { headers: { 'Authorization': 'Bearer ' + key } });
+    const data = await resp.json();
+
+    if (!resp.ok) {
+      dropdown.innerHTML = `<div class="model-dropdown-inner"><div class="model-option" style="color:var(--accent-red)">获取失败: ${data.error?.message || resp.statusText}</div></div>`;
+      return;
+    }
+
+    const models = (data.data || []).map(m => ({ id: m.id, owned_by: m.owned_by || m.owner || 'unknown' }));
+    if (models.length === 0) {
+      dropdown.innerHTML = '<div class="model-dropdown-inner"><div class="model-option" style="color:var(--text-muted)">无可用模型</div></div>';
+      return;
+    }
+
+    models.sort((a, b) => (a.id || '').localeCompare(b.id || ''));
+    window['_connModels'] = models;
+    renderConnModelDropdown(models, '', false);
+  } catch (err) {
+    dropdown.innerHTML = `<div class="model-dropdown-inner"><div class="model-option" style="color:var(--accent-red)">请求失败: ${err.message}</div></div>`;
+  }
+}
+
+function renderConnModelDropdown(models, filterText, freeOnly) {
+  const dropdown = document.getElementById('connModelDropdown');
+  const keyword = (filterText || '').toLowerCase();
+  let filtered = models;
+  if (freeOnly) {
+    filtered = filtered.filter(m => m.id.toLowerCase().includes(':free') || m.id.toLowerCase().includes('free'));
+  }
+  if (keyword) {
+    filtered = filtered.filter(m => m.id.toLowerCase().includes(keyword) || (m.owned_by || '').toLowerCase().includes(keyword));
+  }
+
+  let html = '<div class="model-dropdown-inner">';
+  html += `<div class="model-filter-bar">
+    <input type="text" class="model-filter-input" placeholder="搜索模型..." value="${esc(filterText || '')}" oninput="filterConnModels()">
+    <button class="model-filter-free-btn${freeOnly ? ' active' : ''}" onclick="toggleConnFreeFilter()">Free</button>
+  </div>`;
+  if (filtered.length === 0) {
+    html += '<div class="model-option" style="color:var(--text-muted);justify-content:center">无匹配模型</div>';
+  } else {
+    filtered.forEach(m => {
+      html += `<div class="model-option" onclick="selectConnModel('${esc(m.id)}')"><span class="model-id">${esc(m.id)}</span><span class="model-owner">${esc(m.owned_by || '')}</span></div>`;
+    });
+  }
+  html += '</div>';
+  dropdown.innerHTML = html;
+  const input = dropdown.querySelector('.model-filter-input');
+  if (input && filterText !== undefined) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+}
+
+function filterConnModels() {
+  const dropdown = document.getElementById('connModelDropdown');
+  const input = dropdown.querySelector('.model-filter-input');
+  const freeBtn = dropdown.querySelector('.model-filter-free-btn');
+  const filterText = input ? input.value : '';
+  const freeOnly = freeBtn ? freeBtn.classList.contains('active') : false;
+  const models = window['_connModels'] || [];
+  renderConnModelDropdown(models, filterText, freeOnly);
+}
+
+function toggleConnFreeFilter() {
+  const dropdown = document.getElementById('connModelDropdown');
+  const input = dropdown.querySelector('.model-filter-input');
+  const freeBtn = dropdown.querySelector('.model-filter-free-btn');
+  const filterText = input ? input.value : '';
+  const freeOnly = freeBtn ? !freeBtn.classList.contains('active') : true;
+  const models = window['_connModels'] || [];
+  renderConnModelDropdown(models, filterText, freeOnly);
+}
+
+function selectConnModel(modelId) {
+  document.getElementById('connModel').value = modelId;
+  document.getElementById('connModelDropdown').classList.remove('show');
+}
+
+let connChannelsData = [];
+
+async function loadConnChannels() {
+  try {
+    const res = await api('/admin/channels');
+    connChannelsData = res.data || [];
+    const select = document.getElementById('connChannelSelect');
+    if (!select) return;
+    
+    const activeChannels = connChannelsData.filter(ch => ch.is_active);
+    select.innerHTML = '<option value="">选择渠道...</option>' + 
+      activeChannels.map(ch => `<option value="${ch.id}">${esc(ch.name)}</option>`).join('');
+  } catch (err) {
+    console.error('加载渠道列表失败:', err);
+  }
+}
+
+async function importChannelConfig() {
+  const select = document.getElementById('connChannelSelect');
+  const channelId = select?.value;
+  
+  if (!channelId) return;
+  
+  try {
+    const res = await api('/admin/channels?include_key=true');
+    const channel = res.data?.find(c => c.id === parseInt(channelId));
+    
+    if (!channel) {
+      showToast('error', '未找到该渠道');
+      return;
+    }
+    
+    document.getElementById('connApiUrl').value = channel.base_url || '';
+    document.getElementById('connModel').value = channel.default_model || '';
+    
+    if (channel.api_key) {
+      document.getElementById('connApiKey').value = channel.api_key;
+      showToast('success', `已导入渠道 "${channel.name}" 的配置`);
+    } else {
+      showToast('warn', `已导入渠道 "${channel.name}" 的配置，但该渠道未设置 API Key`);
+    }
+    
+    setConnStatus('idle', '已导入渠道配置，可以开始测试');
+  } catch (err) {
+    showToast('error', '导入渠道配置失败');
+    console.error(err);
+  }
+}
+</script>
+</body>
+</html>
