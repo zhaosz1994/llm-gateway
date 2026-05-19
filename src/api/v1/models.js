@@ -1,55 +1,44 @@
-import { buildModelsRequest } from '../../proxy/requestBuilder.js';
-
 export function createModelsHandler(deps) {
-  const { channelPool, logger } = deps;
+  const { channelPool, logger, config, routerEngine } = deps;
 
   return async (req, res) => {
     try {
       const channels = channelPool.getAll();
-      const allModels = [];
+      const modelMap = new Map();
+      const mappingValues = new Set();
 
-      const results = await Promise.allSettled(
-        channels.map(async (channel) => {
-          const protocol = channel.protocol || 'openai';
+      const globalMapping = config.routing?.model_mapping || {};
+      for (const [key, value] of Object.entries(globalMapping)) {
+        mappingValues.add(value);
+        if (!modelMap.has(key)) {
+          modelMap.set(key, {
+            id: key,
+            object: 'model',
+            created: Math.floor(Date.now() / 1000),
+            owned_by: 'llm-gateway',
+          });
+        }
+      }
 
-          if (protocol === 'anthropic') {
-            return [{
-              id: channel.default_model || 'claude-3-sonnet',
+      for (const channel of channels) {
+        const channelMapping = routerEngine.parseChannelMapping(channel);
+        for (const [key, value] of Object.entries(channelMapping)) {
+          mappingValues.add(value);
+          if (!modelMap.has(key)) {
+            modelMap.set(key, {
+              id: key,
               object: 'model',
               created: Math.floor(Date.now() / 1000),
               owned_by: channel.name,
-            }];
+            });
           }
+        }
+      }
 
-          try {
-            const { url, headers } = buildModelsRequest(channel);
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 5000);
-
-            const response = await fetch(url, { headers, signal: controller.signal });
-            clearTimeout(timeout);
-
-            if (response.ok) {
-              const data = await response.json();
-              if (data.data && Array.isArray(data.data)) {
-                return data.data;
-              }
-            }
-            return null;
-          } catch {
-            return null;
-          }
-        })
-      );
-
-      for (let i = 0; i < results.length; i++) {
-        const result = results[i];
-        if (result.status === 'fulfilled' && result.value) {
-          allModels.push(...result.value);
-        } else {
-          const channel = channels[i];
-          if (channel.default_model) {
-            allModels.push({
+      for (const channel of channels) {
+        if (channel.default_model && !mappingValues.has(channel.default_model)) {
+          if (!modelMap.has(channel.default_model)) {
+            modelMap.set(channel.default_model, {
               id: channel.default_model,
               object: 'model',
               created: Math.floor(Date.now() / 1000),
@@ -59,18 +48,18 @@ export function createModelsHandler(deps) {
         }
       }
 
-      const uniqueModels = [];
-      const seen = new Set();
-      for (const m of allModels) {
-        if (!seen.has(m.id)) {
-          seen.add(m.id);
-          uniqueModels.push(m);
+      let models = Array.from(modelMap.values());
+
+      if (req.apiKey && req.apiKey.allowed_models) {
+        const allowed = req.apiKey.allowed_models;
+        if (!allowed.includes('*')) {
+          models = models.filter(m => allowed.includes(m.id));
         }
       }
 
       return res.json({
         object: 'list',
-        data: uniqueModels,
+        data: models,
       });
     } catch (err) {
       logger.error({ err }, 'models_list_failed');
