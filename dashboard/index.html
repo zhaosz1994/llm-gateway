@@ -2358,16 +2358,20 @@ async function fetchConnModels() {
   dropdown.classList.add('show');
 
   try {
-    const modelsUrl = buildModelsUrl(url);
-    const resp = await fetch(modelsUrl, { headers: { 'Authorization': 'Bearer ' + key } });
-    const data = await resp.json();
+    const modelsRes = await api('/admin/channels/models', {
+      method: 'POST',
+      body: JSON.stringify({
+        base_url: url,
+        api_key: key
+      })
+    });
 
-    if (!resp.ok) {
-      dropdown.innerHTML = `<div class="model-dropdown-inner"><div class="model-option" style="color:var(--accent-red)">获取失败: ${data.error?.message || resp.statusText}</div></div>`;
+    if (modelsRes.error) {
+      dropdown.innerHTML = `<div class="model-dropdown-inner"><div class="model-option" style="color:var(--accent-red)">获取失败: ${modelsRes.error.message || '未知错误'}</div></div>`;
       return;
     }
 
-    const models = (data.data || []).map(m => ({ id: m.id, owned_by: m.owned_by || m.owner || 'unknown' }));
+    const models = modelsRes.models || [];
     if (models.length === 0) {
       dropdown.innerHTML = '<div class="model-dropdown-inner"><div class="model-option" style="color:var(--text-muted)">无可用模型</div></div>';
       return;
